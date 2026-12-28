@@ -17,6 +17,7 @@ import director
 P = "/api/p/default"
 ID = "1a" * 16
 J = "/api/jobs/" + ID
+B = P + "/batches/" + ID
 MODEL = {
     "id": "kling-v4.5-preview-line-b1080", "name": "可灵 B", "provider": "mxb_video",
     "kind": "video", "default_ratio": "16:9", "default_duration": 45, "default_resolution": "1080p",
@@ -29,6 +30,17 @@ def job(**changes):
             "created": time.time(), "price": 2.8, "spec": {"model": MODEL["id"], "prompt": "示例"}, **changes}
 
 
+def batch(prices=(105, 98), provider="mxb_video", **changes):
+    items = [{"shot": f"shot-{i}", "number": i, "status": "preview", "error": "", "price_cents": price,
+              "job": "", "prompt": f"镜头 {i}", "inputs": [], "progress": 0, "results": []}
+             for i, price in enumerate(prices, 1)]
+    return {"id": ID, "rev": 7, "status": "preview", "created": time.time(), "expires": time.time() + 300,
+            "model": MODEL["id"], "provider": provider, "items": items,
+            "total_cents": sum(n for n in prices if n is not None),
+            "unpriced": 0 if provider == "codex_local" else prices.count(None),
+            "codex_quota": len(prices) if provider == "codex_local" else 0, **changes}
+
+
 class DirectorTest(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -37,7 +49,8 @@ class DirectorTest(unittest.TestCase):
         real_client = httpx.Client
 
         def respond(req):
-            self.assertEqual((req.url.scheme, req.url.host, req.url.port), ("http", "127.0.0.1", 8741))
+            self.assertEqual((req.url.scheme, req.url.host, req.url.port),
+                             ("http", "127.0.0.1", httpx.URL(director.BASE).port))
             self.assertEqual(req.headers["x-studio"], "1")
             self.assertEqual(req.headers["x-operator"], "codex")
             self.assertNotIn("authorization", req.headers)
@@ -295,3 +308,151 @@ class DirectorTest(unittest.TestCase):
         self.assertIn("projects", error["error"])
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(source.read_bytes(), b"PK-test")
+
+    def test_batch_plan_and_preview_never_confirm(self):
+        planned = batch(id="", status="plan")
+        self.cli("batch-plan", MODEL["id"], replies=[INIT, {"rev": 7}, planned])
+        self.assertEqual([(r.method, r.url.path) for r in self.calls],
+                         [("GET", "/api/init"), ("GET", P + "/doc/board"), ("POST", P + "/batches/plan")])
+        self.assertEqual(self.body(), {"rev": 7, "model": MODEL["id"], "ratio": "16:9",
+                                       "resolution": "1080p", "shots": []})
+        checked = self.cli("batch-preview", MODEL["id"], "--rev", "7", "--ratio", "9:16",
+                           "--resolution", "720p", "--shot", "shot-2", "--shot", "shot-1",
+                           replies=[batch()])
+        self.assertEqual(checked["id"], ID)
+        self.assertEqual([r.url.path for r in self.calls], [P + "/batches/preview"])
+        self.assertEqual(self.body(), {"rev": 7, "model": MODEL["id"], "ratio": "9:16",
+                                       "resolution": "720p", "shots": ["shot-2", "shot-1"]})
+        self.cli("batch-plan", MODEL["id"], replies=[INIT, {"rev": 0}], error=True)
+        self.assertTrue(all(r.method == "GET" for r in self.calls))
+
+    def test_batch_list_compact_and_full_query(self):
+        record = batch()
+        summary = self.cli("batches", "--limit", "1", replies=[{"batches": [record, batch(status="expired")]}])
+        self.assertEqual((summary["total"], len(summary["batches"])), (2, 1))
+        self.assertNotIn("items", summary["batches"][0])
+        self.assertEqual(self.calls[0].url.path, P + "/batches")
+        self.assertEqual(self.cli("batch", ID, replies=[record]), record)
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", B)])
+        self.cli("batch", "../bad", error=True)
+
+    def test_saved_batch_plan_has_project_link_and_cannot_confirm(self):
+        draft = batch(status="draft", expires=0)
+        draft["items"][0]["error"] = "镜头时长不匹配"
+        result = self.cli("-p", "film_2", "batch-plan", MODEL["id"], "--save", "--rev", "7",
+                          "--ratio", "16:9", "--resolution", "1080p", replies=[draft])
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("POST", "/api/p/film_2/batches/draft")])
+        self.assertEqual(self.body(), {"rev": 7, "ratio": "16:9", "resolution": "1080p",
+                                       "model": MODEL["id"], "shots": []})
+        self.assertEqual(result["web_url"], director.BASE + "/?project=film_2&batch=" + ID)
+        self.assertEqual(result["items"][0]["error"], "镜头时长不匹配")
+        self.cli("-p", "film_2", "batch-confirm", ID, "--max-yuan", "10", replies=[draft], error=True)
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", "/api/p/film_2/batches/" + ID)])
+        self.cli("batch-preview", MODEL["id"], "--save", error=True)
+
+    def test_draft_link_uses_active_port_and_refuses_unsafe_identifier(self):
+        with patch.object(director, "BASE", "http://127.0.0.1:9001"):
+            draft = batch(status="draft", expires=0)
+            result = self.cli("batch-plan", MODEL["id"], "--save", replies=[INIT, {"rev": 7}, draft])
+            self.assertEqual(result["web_url"], "http://127.0.0.1:9001/?project=default&batch=" + ID)
+            self.cli("batch-plan", MODEL["id"], "--save", error=True,
+                     replies=[INIT, {"rev": 7}, dict(draft, id="bad&project=other")])
+
+    def test_batch_approval_checks_each_cost_category_and_posts_once(self):
+        for args, record, cents, unknown, quota in (
+            (["--max-yuan", "2.03"], batch(), 203, False, 0),
+            (["--max-yuan", "2.1", "--allow-unpriced"], batch((201, None)), 210, True, 0),
+            (["--max-yuan", "0", "--codex-quota", "2"],
+             batch((None, None), "codex_local", model="codex-image"), 0, False, 2),
+            (["--max-yuan", "0"], batch((0, 0), "comfyui", model="h3-preview"), 0, False, 0),
+            (["--max-yuan", "0", "--allow-unpriced"], batch((None,), "openai_image"), 0, True, 0),
+        ):
+            with self.subTest(args=args):
+                self.cli("batch-confirm", ID, *args, replies=[record, dict(record, status="running")])
+                self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", B), ("POST", B + "/confirm")])
+                self.assertEqual(self.body(), {"approved": True, "max_cents": cents,
+                                               "allow_unpriced": unknown, "codex_quota": quota})
+
+    def test_batch_confirm_rejects_stale_mismatched_or_excess_cost_without_post(self):
+        for record, args in (
+            (batch(), ["--max-yuan", "2.02"]), (batch((None,)), ["--max-yuan", "100"]),
+            (batch((None, None), "codex_local", model="codex-image"), ["--max-yuan", "0", "--codex-quota", "1"]),
+            (batch(), ["--max-yuan", "3", "--codex-quota", "1"]),
+            (batch(status="running"), ["--max-yuan", "3"]),
+            (batch(id="f" * 32), ["--max-yuan", "3"]),
+            (batch(expires=time.time() - 1), ["--max-yuan", "3"]),
+            (batch(total_cents=1), ["--max-yuan", "3"]),
+            (batch(total_cents=True), ["--max-yuan", "3"]),
+            (batch(provider="other"), ["--max-yuan", "3"]),
+            (batch((0,), "comfyui"), ["--max-yuan", "3"]),
+        ):
+            with self.subTest(args=args, record=record):
+                self.cli("batch-confirm", ID, *args, replies=[record], error=True)
+                self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", B)])
+        for amount in ("NaN", "Inf", "-1", "0.005", "100000000.01", "1e2"):
+            self.cli("batch-confirm", ID, "--max-yuan", amount, error=True)
+            self.assertFalse(self.calls)
+        self.cli("batch-confirm", ID, error=True)
+
+    def test_duplicate_authorization_flags_and_shots_are_rejected_locally(self):
+        for command in ("batch-confirm", "confirm"):
+            self.cli(command, ID, "--max-yuan", "0", "--max-yuan", "99", error=True)
+        self.cli("batch-confirm", ID, "--max-yuan", "0", "--codex-quota", "1", "--codex-quota", "2", error=True)
+        self.cli("batch-preview", MODEL["id"], "--shot", "a", "--shot", "a", error=True)
+        self.cli("batch-preview", MODEL["id"], "--shot", "", error=True)
+
+    def test_batch_timeout_never_retries(self):
+        result = self.cli("batch-confirm", ID, "--max-yuan", "3",
+                          replies=[batch(), httpx.ReadTimeout("never-show")], error=True)
+        self.assertIn("batch", result["error"])
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", B), ("POST", B + "/confirm")])
+
+    def test_continuity_and_quality(self):
+        report = {"rev": 3, "shots": [], "issues": []}
+        self.assertEqual(self.cli("-p", "film", "continuity", replies=[report]), report)
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", "/api/p/film/continuity")])
+        findings = {"asset": "movie", "findings": [{"kind": "black", "start": 0, "end": 0.5}]}
+        self.assertEqual(self.cli("quality", "movie", replies=[findings]), findings)
+        self.assertEqual(self.body(), {"asset": "movie"})
+        self.cli("quality", "movie", "--black-seconds", "0.5", "--freeze-seconds", "2",
+                 "--silence-seconds", "3", replies=[findings])
+        self.assertEqual(self.body(), {"asset": "movie", "black_seconds": 0.5, "freeze_seconds": 2,
+                                       "silence_seconds": 3})
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("POST", P + "/quality")])
+        self.cli("quality", "movie", "--black-seconds", "nan", error=True)
+        self.cli("quality", "movie", "--freeze-seconds", "61", error=True)
+        self.cli("quality", "movie", "--silence-seconds", "0", error=True)
+        busy = self.cli("quality", "movie", replies=[httpx.Response(409, json={"detail": "正在审片"})], error=True)
+        self.assertIn("正在审片", busy["error"])
+
+    def test_mix_source_upload_save_and_render(self):
+        source = self.folder / "旁白.wav"
+        source.write_bytes(b"local voice")
+        self.cli("mix-upload", str(source), replies=[{"id": "voice"}])
+        self.assertEqual((self.calls[0].method, self.calls[0].url.path), ("POST", P + "/mix/sources"))
+        self.assertIn(b'name="file"', self.calls[0].content)
+        self.assertIn(b"local voice", self.calls[0].content)
+        self.cli("mix-sources", replies=[{"sources": []}])
+        self.assertEqual((self.calls[0].method, self.calls[0].url.path), ("GET", P + "/mix/sources"))
+        value = {"video": "v", "tracks": [{"id": "track", "asset": "voice", "start": 0, "end": 3,
+                                            "offset": 2, "gain_db": -4.5, "fade_in": 0.3, "fade_out": 0.5}]}
+        self.cli("mix-set", "--rev", "0", "--file", "-", stdin=json.dumps(value).encode(), replies=[{"rev": 1}])
+        self.assertEqual(self.body(), {"rev": 0, "value": value})
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("POST", P + "/mix")])
+        mix = {"rev": 1, "value": value}
+        self.assertEqual(self.cli("mix", replies=[mix]), mix)
+        self.cli("mix-render", "试剪", replies=[mix, {"id": "output"}])
+        self.assertEqual(self.body(), {"rev": 1, "name": "试剪"})
+        self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", P + "/mix"), ("POST", P + "/mix/render")])
+        self.cli("mix-render", "指定稿", "--rev", "2", replies=[{"id": "output"}])
+        self.assertEqual(self.body(), {"rev": 2, "name": "指定稿"})
+        self.assertEqual(len(self.calls), 1)
+
+    def test_mix_invalid_document_or_conflict_never_overwrites(self):
+        for value in ('[]', '{"video":"v","tracks":{}}', '{"video":"v","original_db":NaN}', '{"rev":0,"value":{}}'):
+            self.cli("mix-set", "--rev", "0", "--text", value, error=True)
+            self.assertFalse(self.calls)
+        self.cli("mix-set", "--rev", "4", "--text", '{"video":"v"}', replies=[httpx.Response(409)], error=True)
+        self.assertEqual(len(self.calls), 1)
+        self.cli("mix-render", "试剪", replies=[{"rev": 0, "value": None}], error=True)
+        self.assertEqual([r.method for r in self.calls], ["GET"])

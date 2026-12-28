@@ -131,7 +131,7 @@ def create_demo(actor='手动'):
             db.execute('insert into docs values(?,?,?,1)',(pid,'board',s.js(board)))
             db.execute('insert into prompts values(?,?,?,?,?,?)',(pid,s.uid(),'日蚀灯塔 · 视觉基调',
                        '海岸灯塔与黑色日轮。大面积留白，剪影层次清晰，琥珀色反光与深蓝阴影形成对比。','场景',time.time()))
-        logbook.emit(pid,'系统','分镜','三个镜头 · 8 秒','可在分镜画布修改画面和时长，再从制片页渲染新版本。',
+        logbook.emit(pid,'系统','分镜','三个镜头 · 8 秒','可在分镜画布修改画面和时长，再从预演页渲染新版本。',
                      inputs=[c['first'] for c in cards],params={'文档':'board','版本':'1'})
         asset=animatic.render(pid,1,'系统')
         aid=asset['id']

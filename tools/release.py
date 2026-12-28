@@ -17,7 +17,7 @@ SOURCE = re.compile(
     r"\.github/(?:ISSUE_TEMPLATE/[\w-]+\.yml|PULL_REQUEST_TEMPLATE\.md)|"
     r"(?:server/(?:providers/)?|tools/|tests/)[\w-]+\.py|"
     r"web/(?:index\.html|package(?:-lock)?\.json|tsconfig\.json|public/(?:brand\.svg|eclipse\.webp)|"
-    r"src/[\w-]+\.(?:tsx?|css))|docs/(?:[\w-]+\.md|images/(?:board|studio)\.jpg))"
+    r"src/[\w-]+\.(?:tsx?|css))|docs/(?:[\w-]+\.md|images/(?:board|studio|batch)\.jpg))"
 )
 STATIC = re.compile(r"web/dist/(?:brand\.svg|eclipse\.webp|index\.html|assets/[\w-]+\.(?:js|css))")
 SENSITIVE = re.compile(

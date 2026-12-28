@@ -5,12 +5,13 @@ import {
   ImagePlus, Link2, Maximize, Minimize, NotebookPen, Pause, Play, SkipBack,
   SkipForward, SquareSplitHorizontal, StepBack, StepForward, Trash2, Volume2,
   VolumeX, X, Search, ArrowLeftRight, Check, Keyboard, Repeat, LoaderCircle, Undo2,
-  ChevronLeft, ChevronRight, ImageDown, MonitorPlay, Download, CheckCircle2
+  ChevronLeft, ChevronRight, ImageDown, MonitorPlay, Download, CheckCircle2, ScanLine
 } from 'lucide-react'
 import type { Asset, FrameRole, ReviewProps } from './types'
 import { useDocument } from './sync'
 import { downloadText, reviewCsv, reviewSrt, type ReviewNote as Note } from './editExchange'
 import './review.css'
+import QualityPanel, { mergeQualityNotes, type Finding } from './QualityPanel'
 
 type ViewerProps = Pick<ReviewProps, 'projectId' | 'capture' | 'toast'> & {
   videos: Asset[]
@@ -171,7 +172,7 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
   const [fullscreen, setFullscreen] = useState(false)
   const [menu, setMenu] = useState(-1)
   const [saving, setSaving] = useState(false)
-  const [drawer, setDrawer] = useState(false)
+  const [drawer, setDrawer] = useState<'notes' | 'quality' | null>(null)
   const [editing, setEditing] = useState('')
   const noteKey = 'review-' + clips.map(a => a.id).sort().join('-')
   const [notes, setNotes, notesReady] = useDocument<Note[]>(projectId, noteKey, emptyNotes)
@@ -218,10 +219,10 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
     setPlaying(false)
   }
 
-  function seek(seconds: number) {
+  function seek(seconds: number, exact = false) {
     if (!available) return
     pause()
-    const target = Math.min(frameIndex(clamp(seconds, duration), fps) / fps, last)
+    const target = exact ? clamp(seconds, duration) : Math.min(frameIndex(clamp(seconds, duration), fps) / fps, last)
     media.current.forEach((v, i) => {
       if (v) v.currentTime = Math.min(target, lastFrame(lengths[i], clips[i].fps || fps))
     })
@@ -332,22 +333,48 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
     const now = media.current[leader]?.currentTime ?? time
     const point = Math.min(frameIndex(now, fps) / fps, last)
     seek(point)
-    const previous = notes.find(n => frameIndex(n.time, fps) === frameIndex(point, fps))
+    const sameFrame = notes.filter(n => frameIndex(n.time, fps) === frameIndex(point, fps))
+    const asset = mode === 'A' ? clips[0].id : mode === 'B' ? clips[1].id : undefined
+    const previous = sameFrame.find(n => n.asset === asset) ?? sameFrame[0]
     const id = previous?.id ?? crypto.randomUUID()
     if (!previous) {
-      const asset = mode === 'A' ? clips[0].id : mode === 'B' ? clips[1].id : undefined
       const next: Note = { id, time: point, text: '', asset, status: 'open' }
       setNotes(old => [...old, next].sort((a, b) => a.time - b.time))
     }
     if (previous?.status === 'resolved') setPendingOnly(false)
-    setDrawer(true)
+    setDrawer('notes')
     setEditing(id)
   }
 
   function jumpNote(note: Note) {
-    seek(note.time)
+    const track = clips.findIndex(clip => clip.id === note.asset)
+    if (track >= 0 && (mode === 'A' || mode === 'B')) locateFinding(track, note.time)
+    else seek(note.time, true)
     setEditing(note.id)
-    setDrawer(true)
+    setDrawer('notes')
+  }
+
+  function locateFinding(track: number, seconds: number) {
+    if (!available) return
+    setMode(track === 0 ? 'A' : 'B')
+    if (audio !== -1) setAudio(track)
+    if (loop && region && (seconds < region.start || seconds >= region.end)) {
+      repeat.current = false
+      setLoop(false)
+    }
+    seek(seconds, true)
+  }
+
+  function annotate(track: number, findings: Finding[]) {
+    if (!notesReady || !findings.length) return
+    const result = mergeQualityNotes(notes, clips[track], findings, fps)
+    if (!result.first) return
+    setNotes(result.notes)
+    setPendingOnly(false)
+    setEditing(result.first.id)
+    setDrawer('notes')
+    locateFinding(track, result.first.time)
+    toast(result.added ? '已将 ' + result.added + ' 处技术疑点写入时间笔记，同帧意见已合并' : '这些疑点已在时间笔记中')
   }
   function navigateNotes(next: boolean) {
     const sorted = [...shown].sort((a, b) => a.time - b.time)
@@ -361,7 +388,7 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
   }
 
   useEffect(() => {
-    if (!drawer || !editing) return
+    if (drawer !== 'notes' || !editing) return
     const input = root.current?.querySelector<HTMLTextAreaElement>('.jcr-note.is-editing textarea')
     input?.scrollIntoView({ block: 'nearest' })
     input?.focus({ preventScroll: true })
@@ -374,7 +401,7 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
       if (e.key === 'Escape') {
         if (menu >= 0) setMenu(-1)
         else if (keys) showKeys(false)
-        else setDrawer(false)
+        else setDrawer(null)
         return
       }
       const target = e.target as HTMLElement
@@ -433,7 +460,11 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
               <span key={name}>{name}<kbd>{key}</kbd></span>)}
           </div>}
         </div>
-        <button className="jcr-notes-toggle" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
+        <button className="jcr-quality-toggle" aria-expanded={drawer === 'quality'} title="智能审片 · 本机技术检查"
+          onClick={() => { hold(); setDrawer(drawer === 'quality' ? null : 'quality') }}>
+          <ScanLine />智能审片
+        </button>
+        <button className="jcr-notes-toggle" aria-expanded={drawer === 'notes'} onClick={() => setDrawer(drawer === 'notes' ? null : 'notes')}>
           <NotebookPen />时间笔记 <span>{notes.length}</span>
         </button>
         <button className="jcr-icon" title={fullscreen ? '退出全屏' : '全屏审看'} onClick={toggleFullscreen}>
@@ -568,12 +599,15 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
         </div>
       </div>
     </section>
-    {drawer && <aside className="jcr-notes">
+    <QualityPanel active={drawer === 'quality'} projectId={projectId} clips={clips} only={mode === 'B' ? 1 : mode === 'A' ? 0 : undefined}
+      available={available} notes={notes} notesReady={notesReady} locate={locateFinding} annotate={annotate}
+      close={() => setDrawer(null)} />
+    {drawer === 'notes' && <aside className="jcr-notes">
       <div className="jcr-notes-header">
         <strong>时间笔记　{notes.length}</strong>
         <button className="jcr-icon" disabled={!shown.length} title="上个标记" onClick={() => navigateNotes(false)}><ChevronLeft /></button>
         <button className="jcr-icon" disabled={!shown.length} title="下个标记" onClick={() => navigateNotes(true)}><ChevronRight /></button>
-        <button className="jcr-icon" title="关闭时间笔记" onClick={() => setDrawer(false)}><X /></button>
+        <button className="jcr-icon" title="关闭时间笔记" onClick={() => setDrawer(null)}><X /></button>
       </div>
       <div className="jcr-export">
         <button aria-pressed={pendingOnly} title="只看待处理或显示全部" onClick={() => setPendingOnly(!pendingOnly)}>
@@ -583,7 +617,8 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
         <button disabled={!notesReady || !shown.length} title="导出当前列表 SRT" onClick={() => exportNotes('srt')}><Download />SRT</button>
       </div>
       {deleted && notesReady && <button className="jcr-undo" onClick={() => {
-        setNotes(old => old.some(n => n.time === deleted.time) ? old : [...old, deleted].sort((a,b) => a.time - b.time))
+        setNotes(old => old.some(n => n.id === deleted.id || (n.time === deleted.time && n.asset === deleted.asset))
+          ? old : [...old, deleted].sort((a,b) => a.time - b.time))
         setDeleted(undefined)
       }}><Undo2 />撤销删除 {timecode(deleted.time, fps)}</button>}
       {!notesReady && <div className="jcr-no-notes" role="status"><LoaderCircle className="jcr-loading" />正在读取笔记…</div>}
@@ -597,7 +632,7 @@ function Viewer({ projectId, capture, toast, videos, clips, choose, cursor, mode
       <div className="jcr-note-list">
         {notesReady && shown.map(note => <div key={note.id} className={`jcr-note${editing === note.id ? ' is-editing' : ''}`}>
           <div>
-            <button title="跳转至标记" onClick={() => { seek(note.time); setEditing(note.id) }}>
+            <button title="跳转至标记" onClick={() => jumpNote(note)}>
               <Flag />{timecode(note.time, fps)}
             </button>
             <button className="jcr-resolve" aria-pressed={note.status === 'resolved'}

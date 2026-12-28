@@ -26,6 +26,13 @@
 *.mov
 *.mp3
 *.wav
+*.aif
+*.aiff
+*.flac
+*.m4a
+*.aac
+*.opus
+*.ogg
 *.mkv
 *.gif
 *.webp

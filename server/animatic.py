@@ -19,7 +19,7 @@ def plan(pid, rev):
     s.project(pid)
     rows = s.all_rows("select value,rev from docs where project=? and key='board'",pid)
     if not rows or rows[0]['rev'] != rev:
-        raise ValueError('分镜版本已变化，请更新制片页后重试')
+        raise ValueError('分镜版本已变化，请更新预演页后重试')
     cards = json.loads(rows[0]['value'])['graph']['cards']
     shots = [c for c in cards if c.get('kind') == 'shot']
     if not 1 <= len(shots) <= 32:

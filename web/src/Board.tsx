@@ -8,7 +8,7 @@ import {
   ArrowDown, ArrowUp, ArrowLeftRight, ArrowRight, BookOpen, Box, Check, ChevronDown, ChevronLeft, ChevronRight,
   Clapperboard, Clock3, Copy, FileInput, FileJson, FileSpreadsheet, Film, Hand, ImagePlus, Images, Keyboard,
   LayoutGrid, ListVideo, LocateFixed, MapPin, MessageSquareText, Minus, MousePointer2, PanelRightOpen, Plus,
-  Redo2, Scan, Search, StickyNote, Trash2, Undo2, Unlink, Upload, UserRound, X,
+  Redo2, Scan, Search, StickyNote, TableProperties, Trash2, Undo2, Unlink, Upload, UserRound, X,
 } from 'lucide-react'
 import type { Asset, BoardProps } from './types'
 import { useDocument } from './sync'
@@ -19,6 +19,7 @@ import {
 } from './boardData'
 import '@xyflow/react/dist/style.css'
 import './board.css'
+import Continuity from './Continuity'
 
 type Snapshot = { graph: Graph; active: string }
 type Stored = Snapshot & { viewport?: Viewport }
@@ -423,6 +424,7 @@ function Workspace({ startImport, projectId, assets, prompts, currentPrompt, sel
   const [panel, setPanel] = useState(() => window.innerWidth > OVERLAY)
   const [picker, setPicker] = useState<Picker>()
   const [importing, setImporting] = useState(!!startImport)
+  const [continuity, setContinuity] = useState(false)
   const [reference, setReference] = useState<Category>()
   const [inspector, setInspector] = useState<Inspector>('visual')
   const [help, setHelp] = useState(false)
@@ -470,6 +472,7 @@ function Workspace({ startImport, projectId, assets, prompts, currentPrompt, sel
     setDragPreview(undefined)
     setPicker(undefined)
     setReference(undefined)
+    setContinuity(false)
     setQuery('')
     setActive(doc.active || '')
     const raf = requestAnimationFrame(() => {
@@ -682,7 +685,7 @@ function Workspace({ startImport, projectId, assets, prompts, currentPrompt, sel
   }
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (!ready || !valid || picker || reference || importing || help ||
+      if (!ready || !valid || picker || reference || importing || continuity || help ||
           !canvas.current?.getClientRects().length || e.isComposing || e.defaultPrevented) return
       if (document.querySelector('dialog[open], .jc-veil, [role="dialog"][aria-modal="true"]')) return
       if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,[contenteditable=true],dialog')) return
@@ -849,6 +852,10 @@ function Workspace({ startImport, projectId, assets, prompts, currentPrompt, sel
           commit({ cards: ordered.map((c, i) => ({ ...c, position: slot(i) })), links })
           requestAnimationFrame(fit)
         }}><LayoutGrid /><span>整理</span></button>
+        <button title="连续性矩阵 · 批量关联参考图" data-testid="continuity-open"
+          disabled={!shots.length} onClick={() => setContinuity(true)}>
+          <TableProperties /><span>连续性</span>
+        </button>
       </div>
       {!cards.length && <div className="jb-empty jb-start">
         <div className="jb-slate"><Clapperboard size={38} strokeWidth={1.6} /></div>
@@ -1004,6 +1011,13 @@ function Workspace({ startImport, projectId, assets, prompts, currentPrompt, sel
       </>}
     </aside>}
     {importing && <ScriptImport count={shots.length} close={() => setImporting(false)} append={append} />}
+    {continuity && <Continuity graph={graph} images={images} projectId={projectId} apply={commit}
+      close={() => setContinuity(false)} undo={() => rewind('undo')} canUndo={!!history.current.undo.length}
+      openShot={(c, frames) => {
+        setContinuity(false)
+        setInspector(frames ? 'visual' : 'references')
+        openCard(c)
+      }} />}
     {reference && card && <ReferencePicker card={card} kind={reference} images={images}
       close={() => setReference(undefined)} save={references => {
         patch({ references })

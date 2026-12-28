@@ -22,6 +22,38 @@ export type Graph = { cards: Card[]; links: { id: string; source: string; target
 export const isShot = (c: Card) => c.kind === 'shot'
 export const makeLink = (source: string, target: string) => ({ id: source + '>' + target, source, target })
 
+export const usesReference = (c: Card, kind: Category, assetId: string) =>
+  !!c.references?.some(r => r.kind === kind && r.assetId === assetId)
+
+// A batch is one immutable board edit. Images used in a different role or frame stay intact.
+export function editReferences(graph: Graph, scope: ReadonlySet<string>, kind: Category, assetId: string,
+  action: 'bind' | 'remove' | 'replace', replacement?: string): Graph {
+  if (!assetId || !scope.size || (action === 'replace' && (!replacement || replacement === assetId))) return graph
+  let changed = false
+  const cards = graph.cards.map(c => {
+    if (!isShot(c) || !scope.has(c.id)) return c
+    const refs = c.references || []
+    if (action === 'bind') {
+      if (usesReference(c, kind, assetId)) return c
+      changed = true
+      return { ...c, references: [...refs, { kind, assetId }] }
+    }
+    if (!usesReference(c, kind, assetId)) return c
+    let insert = action === 'replace' && replacement && !usesReference(c, kind, replacement)
+    const references: Reference[] = []
+    for (const ref of refs) {
+      if (ref.kind !== kind || ref.assetId !== assetId) references.push(ref)
+      else if (insert && replacement) {
+        references.push({ kind, assetId: replacement })
+        insert = false
+      }
+    }
+    changed = true
+    return { ...c, references }
+  })
+  return changed ? { ...graph, cards } : graph
+}
+
 // Keep the original pitch so opening a board never moves a hand-positioned card.
 export const STEP_X = 350, STEP_Y = 296
 export function slot(i: number) {

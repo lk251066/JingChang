@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse,JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from pydantic import BaseModel,Field,ConfigDict,field_validator
-from . import store as s, jobs, logbook as log, media, auth, archive, budget, animatic
+from . import store as s, jobs, logbook as log, media, auth, archive, budget, animatic, batches, quality, continuity, mixing
 
 PORT=int(os.getenv("JINGCHANG_PORT","8741"))
 DIST=s.BASE/'web'/'dist'
@@ -17,10 +17,17 @@ DIST=s.BASE/'web'/'dist'
 async def lifespan(_):
     s.init()
     log.init()
+    batches.init()
     jobs.startup()
     yield
 
 app=FastAPI(lifespan=lifespan,docs_url=None,openapi_url=None,redoc_url=None)
+app.include_router(batches.router)
+app.include_router(quality.router)
+app.include_router(continuity.router)
+app.include_router(mixing.router)
+
+
 @app.middleware("http")
 async def gate(req:Request,call_next):
     h=req.headers
@@ -32,6 +39,8 @@ async def gate(req:Request,call_next):
     limit = 4*1024**2
     if req.url.path.endswith('/upload'):
         limit = 1024**3 + 65536
+    if req.url.path.endswith('/mix/sources'):
+        limit = 256*1024**2 + 65536
     if req.url.path == '/api/restore':
         limit = archive.MAX_ARCHIVE_BYTES + 65536
     if req.method in ('POST','PUT','PATCH') and not h.get('content-length','').isdigit():
@@ -199,7 +208,7 @@ def export_board(pid:str,body:Render,req:Request):
 
 @app.get(P)
 def state(pid:str):
-    return {'version':log.revision(),'project':s.project(pid),'assets':s.list_assets(pid),'events':log.list_events(pid),
+    return {'version':log.revision(),'project':s.project(pid),'assets':[a for a in s.list_assets(pid) if a['kind']!='audio'],'events':log.list_events(pid),
             'prompts':s.all_rows("select id,title,text,category from prompts where project=? order by updated desc",pid),
             'jobs':jobs.history(pid),'paused':log.paused(pid)}
 

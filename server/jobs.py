@@ -99,25 +99,13 @@ def _files(pid,spec):
 def _hashes(paths):
     return [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
 
-def preview(pid,spec):
-    s.project(pid)
-    if any(k.startswith('_') for k in spec):
-        raise ValueError('预检参数包含内部字段，请重新选择生成参数')
-    spec=dict(spec)
-    m=next((m for m in catalog() if m['id']==spec.get('model')),None)
-    if not m:
-        raise ValueError('未知型号，请重选模型')
+def validate_inputs(pid,spec,m):
+    """只检查本机参数与参考图，供单镜及整批计划共用。"""
     p=m['provider']
     adapter=providers[p]
     if not spec['prompt'].strip():
         raise ValueError('请填写提示词')
     adapter.validate(spec)
-    key=auth.key(p)
-    if p=='codex_local':
-        if not adapter.available():
-            raise ValueError('未检测到已登录的 Codex CLI，请检查本机登录')
-    elif not key and p!='comfyui':
-        raise ValueError('尚未配置密钥，请先打开连接设置')
     files=_files(pid,spec)
     if p=='mxb_image':
         adapter.validate_files(files,spec)
@@ -126,18 +114,45 @@ def preview(pid,spec):
     if p=='mxb_video':
         for path in files:
             mxb_video._frame_mime(path,spec)
+    return files
+
+def preflight(pid,spec):
+    """得到私有参数快照与报价。此阶段不写任务，不上传、不提交。"""
+    if any(k.startswith('_') for k in spec):
+        raise ValueError('预检参数包含内部字段，请重新选择生成参数')
+    spec=dict(spec)
+    m=next((m for m in catalog() if m['id']==spec.get('model')),None)
+    if not m:
+        raise ValueError('未知型号，请重选模型')
+    p=m['provider']
+    adapter=providers[p]
+    files=validate_inputs(pid,spec,m)
+    key=auth.key(p)
+    if p=='codex_local':
+        if not adapter.available():
+            raise ValueError('未检测到已登录的 Codex CLI，请检查本机登录')
+    elif not key and p!='comfyui':
+        raise ValueError('尚未配置密钥，请先打开连接设置')
     if hasattr(adapter,'quote'):
         price=adapter.quote(key,spec)
     else:
         price=m['prices'].get(spec['resolution'])
+    return m,dict(spec,_hashes=_hashes(files)),price
+
+def insert_preview(db,pid,m,spec,price,now):
     request=s.uid()
+    db.execute("insert into jobs values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+               (request,pid,m['provider'],m["name"],s.js(spec),"preview",0,"",price,"{}","[]",now,now))
+    return request
+
+def preview(pid,spec):
+    s.project(pid)
+    m,spec,price=preflight(pid,spec)
     now=time.time()
-    spec=dict(spec,_hashes=_hashes(files))
     with s.db() as db:
         db.execute("delete from jobs where status='preview' and updated<?",(now-600,))
-        hint=budget.check(db,pid,p,price)
-        db.execute("insert into jobs values(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                   (request,pid,p,m["name"],s.js(spec),"preview",0,"",price,"{}","[]",now,now))
+        hint=budget.check(db,pid,m['provider'],price)
+        request=insert_preview(db,pid,m,spec,price,now)
     result={"id":request,"price":price,"expires":now+300}
     if m.get("source_label"):
         result["source_label"]=m["source_label"]
@@ -149,6 +164,22 @@ def _request_params(spec):
     # 提交准备数据、临时路径和进程级校验值会改变，不能用来区分两次生成意图。
     return {k:v for k,v in spec.items() if not k.startswith('_') or k=='_hashes'}
 
+def approve(db,row,actor,now):
+    """调用方持有写事务，提交事务后方可启动 worker。"""
+    if row['status']!='preview' or row['created']<now-300:
+        raise ValueError('报价已超过 5 分钟，请重新检查参数')
+    spec=json.loads(row['spec'])
+    params=_request_params(spec)
+    pending=db.execute("""select spec from jobs
+                          where project=? and status in ('queued','checking','submitting','running','downloading','unknown')""",
+                       (row['project'],))
+    if any(_request_params(json.loads(r['spec']))==params for r in pending):
+        raise ValueError("完全相同的任务正在处理或等待核查，请先在任务队列中查询原单")
+    _guard(db,row,reserved=False)
+    db.execute("update jobs set status='queued',message='本地排队',updated=? where id=?",(now,row['id']))
+    logbook.emit(row['project'],actor,'生成','提交 · '+row['label'],'已确认本次生成。',spec['inputs'],[],spec['prompt'],
+                 summary(spec,row['price']),job=row['id'],connection=db)
+
 def confirm(jid,actor='手动'):
     with s.db() as c:
         c.execute('begin immediate')
@@ -156,21 +187,9 @@ def confirm(jid,actor='手动'):
         row=c.execute("select * from jobs where id=?",(jid,)).fetchone()
         if not row:
             raise ValueError('确认单已过期，请重新检查参数')
-        if row['status']=='preview':
-            if row['created']<now-300:
-                raise ValueError('报价已超过 5 分钟，请重新检查参数')
-            spec=json.loads(row['spec'])
-            params=_request_params(spec)
-            pending=c.execute("""select spec from jobs
-                                 where project=? and status in ('queued','checking','submitting','running','downloading','unknown')""",
-                              (row['project'],))
-            if any(_request_params(json.loads(r['spec']))==params for r in pending):
-                raise ValueError("完全相同的任务正在处理或等待核查，请先在任务队列中查询原单")
-            _guard(c,row,reserved=False)
-            c.execute("update jobs set status='queued',message='本地排队',updated=? where id=?",(now,jid))
-            logbook.emit(row['project'],actor,'生成','提交 · '+row['label'],'已确认本次生成。',spec['inputs'],[],spec['prompt'],summary(spec,row['price']),job=jid,connection=c)
-        else:
+        if row['status']!='preview':
             return public_job(dict(row))
+        approve(c,row,actor,now)
     workers.submit(work,jid)
     return public_job(_get(jid))
 

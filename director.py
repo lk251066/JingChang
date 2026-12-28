@@ -18,6 +18,7 @@ BASE = "http://127.0.0.1:" + str(int(os.environ.get("JINGCHANG_PORT", "8741")))
 HEADERS = {"X-Studio": "1", "X-Operator": "codex"}
 MAX_ARCHIVE_BYTES = 8 * 1024**3
 ARCHIVE_TIMEOUT = httpx.Timeout(3600, connect=10)
+CLOUD_PROVIDERS = ("grsai", "mxb_image", "mxb_video", "openai_image")
 STAGES = ("策划", "设定", "分镜", "生成", "审片", "剪辑", "交付")
 STATES = ("计划", "进行中", "待确认", "完成", "失败", "采用", "弃用", "待核查")
 PRIVATE = {"receipt", "connections", "key", "apikey", "api_key", "api-key", "secret",
@@ -64,6 +65,15 @@ def content(args, field="text"):
     return text or ""
 
 
+def document_value(args):
+    try:
+        value = json.loads(content(args))
+        json.dumps(value, allow_nan=False)
+        return value
+    except ValueError:
+        raise Error("文档内容须为有效 JSON，请传入 value 的内容") from None
+
+
 def find(rows, target, field="id"):
     for row in rows:
         if row.get(field) == target:
@@ -81,9 +91,12 @@ def compact(group, row):
     if group == "prompts":
         return {**pick(row, "id title category updated"), "characters": len(row["text"])}
     if group == "models":
-        return pick(row, "id provider name kind default_ratio default_resolution default_duration min_inputs max_inputs prices")
+        return pick(row, "id provider source_label name kind default_ratio default_resolution default_duration min_inputs max_inputs prices")
     if group == "jobs":
         return pick(row, "id project status label progress message price recoverable results created updated")
+    if group == "batches":
+        return {**pick(row, "id rev model provider source_label status created expires total_cents unpriced codex_quota"),
+                "shots": len(row["items"]), "by_status": Counter(item["status"] for item in row["items"])}
     if group == "assets":
         return pick(row, "id name kind category width height duration")
     return pick(row, "id name created")
@@ -176,7 +189,7 @@ def check_approval(job, args):
     elif job["provider"]=="comfyui":
         if price!=0 or args.max_yuan not in ("0","0.0","0.00"):
             raise Error("自托管显卡任务请明确 --max-yuan 0，禁止转入付费服务")
-    elif job["provider"] not in ("grsai", "mxb_image", "mxb_video", "openai_image"):
+    elif job["provider"] not in CLOUD_PROVIDERS:
         raise Error("无法确认该服务商的费用类型")
     elif price is None:
         if not args.allow_unpriced:
@@ -195,10 +208,61 @@ def check_approval(job, args):
             raise Error(f"预估费用 ¥{estimate} 超过本次上限，未确认")
 
 
+def yuan_to_cents(value):
+    if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", value):
+        raise Error("整批人民币上限应为非负金额，最多保留两位小数")
+    cents = int(Decimal(value) * 100)
+    if cents > 10_000_000_000:
+        raise Error("整批人民币上限不能超过 1 亿元")
+    return cents
+
+
+def batch_approval(record, args):
+    """对照逐镜预检价和本次授权核算，拒绝未识别或已变化的计费方式。"""
+    expires = record["expires"]
+    if record["status"] != "preview" or record.get("confirmed") is not None:
+        raise Error("只能确认待确认批次，请先查询原批次")
+    if type(expires) not in (int, float) or not math.isfinite(expires) or expires <= time.time():
+        raise Error("批次预检已过期，请重新核对")
+    provider, items = record["provider"], record["items"]
+    if not isinstance(items, list) or not 1 <= len(items) <= 32:
+        raise Error("批次镜头数量有误")
+    prices = []
+    for item in items:
+        if item["status"] != "preview" or item.get("error") or item.get("job"):
+            raise Error("批次包含未通过预检或已提交的镜头，请先核对")
+        price = item["price_cents"]
+        if price is not None and (type(price) is not int or price < 0):
+            raise Error("请检查逐镜报价")
+        prices.append(price)
+    total = sum(price for price in prices if price is not None)
+    unknown, quota = prices.count(None), 0
+    if provider == "codex_local":
+        if record["model"] != "codex-image" or unknown != len(items) or args.max_cents != 0:
+            raise Error("Codex 批次须按账号额度确认，人民币上限请填 0")
+        unknown, quota = 0, len(items)
+    elif provider == "comfyui":
+        if total or unknown or args.max_cents != 0:
+            raise Error("自托管 ComfyUI 批次请核对 --max-yuan 0")
+    elif provider not in CLOUD_PROVIDERS:
+        raise Error("无法确认该服务商的计费方式")
+    for key, expected in (("total_cents", total), ("unpriced", unknown), ("codex_quota", quota)):
+        if type(record[key]) is not int or record[key] != expected:
+            raise Error("批次汇总与逐镜报价不符，未确认")
+    if total > args.max_cents:
+        raise Error(f"整批已知报价 ¥{Decimal(total) / 100:.2f} 超出本次上限，未确认")
+    if bool(unknown) != args.allow_unpriced:
+        raise Error(f"本批有 {unknown} 镜未报价，请核对 --allow-unpriced 授权")
+    if quota != (args.codex_quota or 0):
+        raise Error(f"本批使用 {quota} 次 Codex 账号额度，请核对 --codex-quota 次数")
+    return {"approved": True, "max_cents": args.max_cents, "allow_unpriced": args.allow_unpriced,
+            "codex_quota": quota}
+
+
 def check_response(response):
     if response.is_success:
         return
-    if response.status_code == 409:
+    if response.status_code == 409 and ("/doc/" in response.request.url.path or response.request.url.path.endswith("/mix")):
         raise Error("服务器上的版本已变化，请重新读取文档、合并修改后再保存")
     try:
         detail = response.json().get("detail")
@@ -228,7 +292,8 @@ class Studio:
 
     def listing(self, args):
         group = args.command
-        state = self.api("/api/init" if group in ("projects", "models") else self.project)
+        path = "/api/init" if group in ("projects", "models") else self.project
+        state = self.api(path + "/batches" if group == "batches" else path)
         if group == "status":
             return overview(state, args.limit)
         if group == "costs":
@@ -258,7 +323,7 @@ class Studio:
         }
         receipt = self.api(self.project + "/preview", spec, timeout=120)
         kind = "codex_quota" if model["provider"] == "codex_local" else "unpriced" if receipt["price"] is None else "CNY"
-        return {**pick(receipt, "id price expires budget_hint"), "project": self.pid, "billing": kind,
+        return {**pick(receipt, "id price expires budget_hint source_label"), "project": self.pid, "billing": kind,
                 **pick(spec, "model inputs ratio resolution duration"), "prompt_chars": len(prompt)}
 
     def job(self, args):
@@ -285,11 +350,7 @@ class Studio:
         path = self.project + "/doc/" + doc_key(args.kind, args.assets)
         if args.command == "doc":
             return self.api(path)
-        try:
-            value = json.loads(content(args))
-            json.dumps(value, allow_nan=False)
-        except ValueError:
-            raise Error("文档内容须为有效 JSON，请传入 value 的内容") from None
+        value = document_value(args)
         if args.kind in ("review", "cut"):
             fields = {"id", "text", "time"} if args.kind == "review" else {"asset", "start", "end"}
             if not isinstance(value, list) or not all(isinstance(n, dict) and n.keys() >= fields for n in value):
@@ -299,6 +360,65 @@ class Studio:
             if not isinstance(graph, dict) or not all(isinstance(graph.get(k), list) for k in ("cards", "links")):
                 raise Error("分镜文档需包含 graph.cards 与 graph.links 数组")
         return self.api(path, {"rev": args.rev, "value": value})
+
+    def saved_rev(self, path, explicit=None):
+        rev = self.api(self.project + path)["rev"] if explicit is None else explicit
+        if type(rev) is not int or rev <= 0:
+            raise Error("请先保存分镜画布" if path == "/doc/board" else "请先保存混音方案")
+        return rev
+
+    def batch(self, args):
+        path = self.project + "/batches"
+        if args.command in ("batch-plan", "batch-preview"):
+            if len(args.shot) > 32 or len(set(args.shot)) != len(args.shot) or any(not s.strip() for s in args.shot):
+                raise Error("最多选择 32 个镜头，编号不能为空或重复")
+            # 明确给出画幅和分辨率时，无须读取全局连接状态。
+            model = {} if args.ratio and args.resolution else find(self.api("/api/init")["models"], args.model)
+            body = {
+                "rev": self.saved_rev("/doc/board", args.rev), "model": args.model, "shots": args.shot,
+                "ratio": args.ratio or model.get("default_ratio") or model["ratios"][0],
+                "resolution": args.resolution or model.get("default_resolution") or model["resolutions"][0],
+            }
+            action = "preview" if args.command == "batch-preview" else ("draft" if args.save else "plan")
+            try:
+                result = self.api(path + "/" + action, body, timeout=900)
+            except httpx.HTTPError:
+                raise Error("批次检查连接中断，未提交生成。可用 batches 查看草稿或预检记录") from None
+            if action == "draft":
+                if result["status"] != "draft":
+                    raise Error("未收到有效草稿回执，请用 batches 核对原记录")
+                result["web_url"] = f"{BASE}/?project={self.pid}&batch={identifier(result['id'])}"
+            return result
+        path += "/" + args.id
+        record = self.api(path)
+        if record["id"] != args.id or record.get("project", self.pid) != self.pid:
+            raise Error("批次编号或所在项目不符，请核对 -p 和批次编号")
+        if args.command == "batch":
+            return record
+        approval = batch_approval(record, args)
+        try:
+            return self.api(path + "/confirm", approval, timeout=900)
+        except httpx.HTTPError:
+            raise Error(f"批次确认连接中断，未重试。请用 batch {args.id} 查询原批次") from None
+
+    def mix(self, args):
+        path = self.project + "/mix"
+        if args.command == "mix":
+            return self.api(path)
+        if args.command == "mix-sources":
+            return self.api(path + "/sources")
+        if args.command == "mix-set":
+            value = document_value(args)
+            if not isinstance(value, dict) or not isinstance(value.get("video"), str) or not value["video"].strip():
+                raise Error("请传入包含 video 的混音方案，只传 value 部分")
+            tracks = value.get("tracks", [])
+            if not isinstance(tracks, list) or len(tracks) > 16 or not all(
+                isinstance(track, dict) and track.keys() >= {"id", "asset", "start", "end"} for track in tracks
+            ):
+                raise Error("请检查音轨字段，单个方案最多 16 轨")
+            return self.api(path, {"rev": args.rev, "value": value})
+        rev = self.saved_rev("/mix", args.rev)
+        return self.api(path + "/render", {"rev": rev, "name": args.name}, timeout=7500)
 
     def download(self, path, dest, *, archive=False):
         created = complete = False
@@ -349,8 +469,18 @@ class Studio:
 
     def run(self, args):
         cmd, p = args.command, self.project
-        if cmd in ("projects", "models", "assets", "events", "jobs", "prompts", "status", "costs"):
+        if cmd in ("projects", "models", "assets", "events", "jobs", "prompts", "status", "costs", "batches"):
             return self.listing(args)
+        if cmd in ("batch-plan", "batch-preview", "batch", "batch-confirm"):
+            return self.batch(args)
+        if cmd == "continuity":
+            return self.api(p + "/continuity")
+        if cmd == "quality":
+            fields = ("asset", "black_seconds", "freeze_seconds", "silence_seconds")
+            body = {k: getattr(args, k) for k in fields if getattr(args, k) is not None}
+            return self.api(p + "/quality", body, timeout=1800)
+        if cmd in ("mix", "mix-set", "mix-sources", "mix-render"):
+            return self.mix(args)
         if cmd == "demo":
             return self.api("/api/demo", {}, timeout=240)
         if cmd == "archive":
@@ -358,9 +488,7 @@ class Studio:
         if cmd == "restore":
             return self.restore(Path(args.source))
         if cmd == "animatic":
-            rev = self.api(p + "/doc/board")["rev"]
-            if rev == 0:
-                raise Error("请先保存分镜画布")
+            rev = self.saved_rev("/doc/board")
             return self.api(p + "/animatic", {"rev": rev}, timeout=900)
         if cmd == "budget":
             return self.api(p + "/budget")
@@ -375,10 +503,11 @@ class Studio:
         if cmd == "save-prompt":
             body = dict(id=args.id or "", title=args.title, category=args.category, text=content(args))
             return compact("prompts", self.api(p + "/prompts", body))
-        if cmd == "upload":
+        if cmd in ("upload", "mix-upload"):
             path = Path(args.source)
+            endpoint = "/mix/sources" if cmd == "mix-upload" else "/upload"
             with path.open("rb") as stream:
-                return self.api(p + "/upload", files={"file": (path.name, stream)}, timeout=300)
+                return self.api(p + endpoint, files={"file": (path.name, stream)}, timeout=300)
         if cmd == "capture":
             return self.api(p + "/capture", dict(asset=args.asset, time=args.time, role=args.role), timeout=120)
         if cmd == "concat":
@@ -403,10 +532,25 @@ class Parser(argparse.ArgumentParser):
         raise Error(f"参数有误，请用 {self.prog} -h 查看用法。{message[:180]}")
 
 
+class ApprovalValue(argparse.Action):
+    """拒绝重复的上限或次数参数，避免后一个值静默覆盖前一个值。"""
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise Error(f"{option_string} 只能指定一次，请核对授权")
+        setattr(namespace, self.dest, values)
+
+
 def natural(value):
     if not re.fullmatch(r"[0-9]{1,15}", value):
         raise Error("请输入非负整数")
     return int(value)
+
+
+def threshold(value):
+    result = seconds(value)
+    if not 0.1 <= result <= 60:
+        raise Error("审片阈值应在 0.1 到 60 秒之间")
+    return result
 
 
 def add_text(parser, *, note=False, optional=False, saved=False):
@@ -418,7 +562,7 @@ def add_text(parser, *, note=False, optional=False, saved=False):
 
 
 def build_parser():
-    parser = Parser(prog="director.py", description="镜场代操作 · 连接本机工作台。写入内容同步至网页，只有 confirm 会提交生成。")
+    parser = Parser(prog="director.py", description="镜场代操作 · 连接本机工作台。只有 confirm 和 batch-confirm 会提交模型生成。")
     parser.add_argument("-p", "--project", type=identifier, default="default", help="项目编号，默认 default")
     commands = parser.add_subparsers(dest="command", title="命令", required=True, metavar="命令")
 
@@ -430,26 +574,41 @@ def build_parser():
     cmd("restore", "从本地项目包创建独立副本").add_argument("source", metavar="SOURCE.zip")
     cmd("budget", "查看当前项目预算、已占用金额和无报价策略")
     cmd("animatic", "使用最新版已保存的画布渲染静帧预演，不调用模型")
+    cmd("continuity", "按已保存分镜检查首尾帧和角色、场景、道具引用")
+    sub = cmd("quality", "在本机检查视频黑帧、定格、静音和削波风险")
+    sub.add_argument("asset", type=identifier, help="本项目视频编号")
+    for key, label, default in (("black", "黑帧", 0.35), ("freeze", "定格", 1.5), ("silence", "静音", 1.0)):
+        sub.add_argument(f"--{key}-seconds", type=threshold, help=f"{label}阈值，0.1–60 秒，默认 {default}")
+    cmd("mix", "读取混音方案和版本号")
+    cmd("mix-sources", "查看可用音频素材")
+    cmd("mix-upload", "导入本地音频素材").add_argument("source", help="WAV、MP3、M4A 或 FLAC 文件")
+    sub = cmd("mix-set", "按读取到的版本号保存混音方案，只传 value 部分的 JSON")
+    sub.add_argument("--rev", type=natural, required=True, help="mix 返回的版本号，首次为 0")
+    add_text(sub)
+    sub = cmd("mix-render", "从已保存的混音方案在本机导出视频")
+    sub.add_argument("name", help="成片名称")
+    sub.add_argument("--rev", type=natural, help="指定方案版本号，省略时读取当前版本")
     for name, desc in (
         ("projects", "查看项目"), ("models", "查看模型，指定编号查看参数和价格"),
         ("assets", "查看素材"), ("events", "查看步骤记录，指定序号查看详情"),
-        ("jobs", "查看已提交任务"), ("prompts", "查看提示词，指定编号查看原文"),
+        ("jobs", "查看已提交任务"), ("batches", "查看最近的制片批次和各批进度"),
+        ("prompts", "查看提示词，指定编号查看原文"),
         ("status", "项目进度、待处理任务和最近步骤"),
     ):
         sub = cmd(name, desc)
         sub.add_argument("--limit", type=natural, default=5 if name == "status" else 50, help="最多显示条数")
-        if name not in ("status", "jobs", "projects"):
+        if name not in ("status", "jobs", "projects", "batches"):
             sub.add_argument("target", nargs="?", type=natural if name == "events" else str, help="指定编号查看详情")
         if name in ("models", "assets"):
             sub.add_argument("--kind", choices=("image", "video"), help="素材类型")
         if name in ("prompts", "assets"):
             sub.add_argument("--category", help="分类")
-        if name in ("models", "jobs"):
+        if name in ("models", "jobs", "batches"):
             sub.add_argument("--provider", help="服务商编号")
         if name == "events":
             sub.add_argument("--after", type=natural, default=0, help="仅查看更大序号的记录")
             sub.add_argument("--stage", choices=STAGES, help="制作阶段")
-        if name in ("events", "jobs"):
+        if name in ("events", "jobs", "batches"):
             sub.add_argument("--status", help="状态")
     cmd("costs", "按任务状态查看费用预估及账号额度使用次数")
     cmd("remote", "检测自托管 ComfyUI 节点和模型")
@@ -510,6 +669,23 @@ def build_parser():
     sub.add_argument("--duration", type=natural, help="视频时长，秒")
     sub.add_argument("-i", "--input", type=identifier, action="append", default=[], help="依次指定参考图或首尾帧，可重复")
     add_text(sub, saved=True)
+    for action, desc in (("batch-plan", "本地检查批次镜头与静态报价，不创建生成任务"),
+                         ("batch-preview", "整批预检并保存待确认批次，不提交生成")):
+        sub = cmd(action, desc)
+        sub.add_argument("model", help="统一使用的型号编号")
+        sub.add_argument("--rev", type=natural, help="分镜版本，省略时读取当前已保存版本")
+        sub.add_argument("--shot", action="append", default=[], help="镜头卡 ID，可重复指定，不填为全部镜头")
+        sub.add_argument("--ratio", help="画幅比例")
+        sub.add_argument("--resolution", help="分辨率")
+        if action == "batch-plan":
+            sub.add_argument("--save", action="store_true", help="保存只读计划并返回网页链接，不可直接确认生成")
+    cmd("batch", "查看批次的逐镜参数、费用、原单和结果").add_argument("id", type=identifier, help="批次编号")
+    sub = cmd("batch-confirm", "仅在用户已同意整批消耗时执行，可能产生实际费用")
+    sub.add_argument("id", type=identifier, help="预检返回的批次编号")
+    sub.add_argument("--max-yuan", dest="max_cents", type=yuan_to_cents, action=ApprovalValue, required=True, metavar="金额",
+                     help="整批已知报价上限，单位元。仅账号额度、自托管或全未报价时填 0")
+    sub.add_argument("--allow-unpriced", action="store_true", help="单独同意本批未报价任务，费用在上限之外")
+    sub.add_argument("--codex-quota", type=natural, action=ApprovalValue, metavar="次数", help="明确同意本批使用的 Codex 额度次数")
     for name, desc in (
         ("job", "查看任务或预检单详情"), ("recover", "查询原单或下载结果，不再提交生成"),
         ("confirm", "仅在用户已同意本次消耗时使用。确认一张预检单，可能产生实际费用"),
@@ -518,7 +694,7 @@ def build_parser():
         sub.add_argument("id", help="工作台返回的完整任务编号")
         if name == "confirm":
             consent = sub.add_mutually_exclusive_group(required=True)
-            consent.add_argument("--max-yuan", help="本次预估人民币费用上限，实际扣费以服务商账单为准")
+            consent.add_argument("--max-yuan", action=ApprovalValue, help="本次预估人民币费用上限，实际扣费以服务商账单为准")
             consent.add_argument("--codex-quota", action="store_true", help="同意消耗一次本机 Codex 账号额度")
             consent.add_argument("--allow-unpriced", action="store_true", help="同意本次无报价的外部生成，按服务商账单结算")
     return parser

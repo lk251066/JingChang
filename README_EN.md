@@ -18,13 +18,21 @@ python3.12 -m venv .venv
 
 On Windows use `py -3.12` and `.venv\Scripts\python.exe`. For a source checkout, first build the frontend with Node 22.12+ by running `npm ci --ignore-scripts` and `npm run build` in `web`. Alternatively run `docker compose up --build --detach --wait` at the repository root. Native installation is recommended for local Codex and ComfyUI integration.
 
-Open [127.0.0.1:8741](http://127.0.0.1:8741/). Choose **体验离线样片** to create an independent eight-second sample from three procedurally drawn stills. Change the first shot to four seconds in 分镜, then use 制片 → 生成动态分镜 to render a nine-second edit. Compare both in 审片. The demo uses no provider credits.
+Open [127.0.0.1:8741](http://127.0.0.1:8741/). Choose **体验离线样片** to create an independent eight-second sample from three procedurally drawn stills. Change the first shot to four seconds in 分镜, then use 预演 → 生成动态分镜 to render a nine-second edit. Compare both in 审片. The demo uses no provider credits.
+
+## Follow the agent
+
+Run `python director.py -p PROJECT_ID batch-plan kling-v4.5-preview-line-b1080 --save` against the sample and open the returned `web_url`. The local plan flags the two-second shot because the selected route requires three seconds. An agent can save a corrected plan for comparison. These snapshots cannot submit a job.
+
+![Read-only batch showing shot durations, estimates and a local duration check](docs/images/batch.jpg)
 
 ## Workflow
 
 - Import scripts, plan timing and link character, prop and location references. Reuse prompt templates across shots.
 - Inspect the job log, budget and original outputs. Run `python director.py projects` and `python director.py -p PROJECT_ID status` in an activated environment.
 - Generate with optional [providers](docs/providers.md) or use local media. Script parsing and animatics work offline.
+- Audit character, location and prop references across shots. Save a read-only [batch plan](docs/batches.md) with `python director.py -p PROJECT_ID batch-plan kling-v4.5-preview-line-b1080 --save`. A plan cannot submit jobs. Batch preflight and approval are separate steps.
+- Flag black frames, freezes, silence and potential clipping locally. Mix up to 16 additional audio tracks with independent trims, gain and fades.
 - Review synchronized versions frame by frame, export SRT or CSV notes, make simple cuts and hand off video-only edits via FCP 7 XML or CMX 3600 EDL. Relink media in your editor.
 - Export and restore project ZIP files. The original media and embedded metadata are included. Review the contents before sharing.
 

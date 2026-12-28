@@ -17,6 +17,7 @@ python director.py -p default budget
 - 根据用户指定的项目和素材 ID 操作。项目标题可能重复。新建、导入或恢复项目后，后续命令要明确传入返回的项目 ID。
 - 使用 CLI 或本机 HTTP 接口同步变更，避免直接编辑数据目录和数据库。制作记录、提示词和导入文件可能含有私密信息。只读取任务需要的内容，不把密钥、签名链接或本地路径写进正文、批注和日志。
 - 用户自行在连接设置或环境变量中配置凭据。CLI 不管理密钥。发送素材、消耗额度或提交生成前，核对用户授权的范围和目标服务。变更预算、覆盖内容或对外分享也须在授权范围内。
+- CLI 用 `X-Operator: codex` 标记操作。保存批次草稿、批量预检、确认、首次技术审片、导入音频、修改混音方案和导出会在网页留下制作记录。查阅、连续性检查和未保存的计划不会写记录。如需同步判断依据，用 `step` 或 `note` 记录实际结论。
 
 ## 命令速查
 
@@ -36,7 +37,29 @@ python director.py -p default budget
 | 本机渲染 | `animatic` 读取当前已保存的分镜版本并生成静帧预演。`concat NAME --clip AID START END` 按顺序拼接视频，可重复传 `--clip`，单位为秒。两者均写入新素材，使用本机 FFmpeg |
 | 队列 | `pause` 暂停新提交，`resume` 恢复允许提交。已受理任务仍会查单和收片。两条命令都不会重新发单 |
 
-## 生成前后
+## 分镜连续性和技术审片
+
+- `continuity` 读取已保存的分镜，按镜序检查首尾帧衔接、角色、场景和道具引用。用 `issues[].shotId` 定位镜头，`unavailable` 列出不可用的图片 ID。检查依据是素材引用，画面内容仍需看图核对。详见[连续性矩阵](docs/continuity.md)。
+- `quality AID` 在本机检查视频黑场、冻结、静音和削波风险。可选 `--black-seconds 0.35`、`--freeze-seconds 1.5`、`--silence-seconds 1.0`，各阈值范围为 0.1–60 秒。按 `findings` 的起止秒数回看原片，核对有意留黑和停顿。缓存命中不会重复写制作记录。详见[技术审片](docs/quality.md)。
+
+## 多轨混音
+
+1. `mix-upload FILE` 导入本地 WAV、MP3、M4A 或 FLAC，`mix-sources` 查看音频编号和时长。视频编号从 `assets --kind video` 获取。详见[多轨混音](docs/mixing.md)。
+2. `mix` 读取 `{rev,value}`。在当前方案基础上编辑，保存时只传 `value`。以下示例将原声降低 3 dB，旁白从视频第 2 秒开始播放。请替换素材 ID 并检查时长。
+
+```json
+{
+  "video": "VIDEO_ID",
+  "original_db": -3,
+  "tracks": [
+    {"id":"voice-1","asset":"AUDIO_ID","label":"旁白","start":0,"end":3,"offset":2,"gain_db":-2,"fade_in":0.1,"fade_out":0.3}
+  ]
+}
+```
+
+3. `mix-set --rev N --file mix.json` 保存方案，首次版本为 0。发生冲突时重读并合并。保存成功后用返回的版本执行 `mix-render 成片名 --rev N`，省略版本则读取当前已保存方案。导出会新增视频素材并保留原片，可用 `quality` 复查。
+
+## 单次生成
 
 1. 用 `models MODEL` 核对型号、服务商、画幅、清晰度、时长和参考图限制。用 `budget` 看项目预算和未报价策略。自托管工作流还可先运行 `remote`。
 2. 用 `preview MODEL --file prompt.txt` 预检。可改用 `--text` 或 `--prompt-id ID`，按需追加 `--ratio`、`--resolution`、`--duration` 和有序的 `-i AID`。未指定的参数采用型号默认值。预检会记录参数和提示词，可查询报价或模型清单，不提交生成。
@@ -50,7 +73,24 @@ python director.py -p default budget
 | 本机 Codex 生图 | `--codex-quota` | 使用当前登录账号额度，可能向账号对应的服务发送提示词和素材 |
 | 自托管 ComfyUI | `--max-yuan 0` | 镜场记为 0 元，算力成本另计。使用隧道时内容会发送到隧道另一端 |
 
-单次确认参数由 CLI 校验。HTTP 确认只接收 `{"approved":true}`，直接调用者须自行核对本次授权与费用。后端仍会检查项目预算、暂停状态和重复任务。详见[项目预算](docs/budget.md)、[自托管 ComfyUI](docs/comfyui.md)和 [OpenAI 兼容图片](docs/openai-image.md)。
+单次确认参数由 CLI 校验。单张任务的 HTTP 确认只接收 `{"approved":true}`，直接调用者须自行核对本次授权与费用。后端仍会检查项目预算、暂停状态和重复任务。详见[项目预算](docs/budget.md)、[自托管 ComfyUI](docs/comfyui.md)和 [OpenAI 兼容图片](docs/openai-image.md)。
+
+## 批量制片
+
+需要让用户在网页查看计划时用 `batch-plan MODEL --save`，将返回的 `web_url` 交给用户在本机打开。已保存的计划为只读草稿，允许保留逐镜错误，不占预算，不能直接确认生成。省略 `--save` 时只在终端查看计划。
+
+1. `batch-plan MODEL` 从已保存的分镜生成本地计划。可指定 `--rev N`、`--ratio RATIO`、`--resolution SIZE`，并重复 `--shot CARD_ID` 选择镜头。省略镜头参数表示全部，单批限 1–32 镜。缺省画幅与分辨率来自型号目录。按 `items[].error` 修正问题，计划中的费用仅供参考。
+2. `batch-preview MODEL` 支持相同的镜头和规格选项。建议明确沿用已核对的 `--rev` 和镜头范围，避免其他编辑改变本批内容。预检会核对报价、连接与预算，保存有效期 5 分钟的新批次，不提交模型生成。
+3. `batches` 查看最近批次摘要，可按 `--provider`、`--status` 筛选。`batch BID` 查看指定批次的逐镜提示词、首尾帧、时长、服务来源和费用。逐镜核对后再根据本次授权决定是否确认。预检结果本身不构成授权。
+4. 只有 `batch-confirm BID --max-yuan AMOUNT` 会确认整批。以下参数按本批实际费用类型组合，不能将单次确认的额度开关直接套用到批次。
+
+| 确认参数 | 何时填写 |
+| --- | --- |
+| `--max-yuan AMOUNT` | 每批必填，单位元，最多两位小数。覆盖整批已知报价 `total_cents`，该字段以分计。ComfyUI 和 Codex 必须填 0，全未报价也请填 0 |
+| `--allow-unpriced` | 仅当 `unpriced` 大于 0 且用户同意这些未知费用时添加。未报价金额在人民币上限之外 |
+| `--codex-quota N` | 使用 Codex 时填写明确授权的次数，须与本批 `codex_quota` 完全相同。其他批次省略 |
+
+确认时会再查原批次。整批通过校验后才会入队，分镜分别执行，结果可能部分成功。确认超时先用 `batch BID` 查询原批次，通过 `items[].job` 查看单镜原任务。仅对可恢复的原任务运行 `recover JID`。不要自动重新预检、确认或为失败镜头创建新单。详见[批量制片](docs/batches.md)。
 
 ## 扩展服务商
 

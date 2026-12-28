@@ -52,7 +52,7 @@ export function ProductionDesk({path,assets,close,board,render,bundle}:Props){
  const blocked=rows.filter(r=>r.issue).length
  const reason=error||(!data?'正在核对画布…':!items.length?'从分镜画布导入剧本或添加镜头。':
   items.length>32||duration>180?'单次最多渲染 32 镜、180 秒。':blocked?blocked+' 个镜头需要补充信息。':'镜头已就绪，可在本机生成无声预演。')
- return <Dialog title="制片 · 动态分镜" close={close} wide>
+ return <Dialog title="预演 · 动态分镜" close={close} wide>
   <section className="proof">
    <div className="proof-stats">
     <div><small>画布版本</small><strong>{data?.rev?'V'+data.rev:'—'}</strong></div>

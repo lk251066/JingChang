@@ -550,7 +550,7 @@
   .jb-history .jb-file span { display: none; }
   .jb-history .jb-file { padding-inline: 0; }
 }
-@container (max-width: 630px) {
+@container (max-width: 700px) {
   .jb-tools button:not(.jb-new) span { display: none; }
   .jb-tools button:not(.jb-new):nth-child(n+4) { padding-inline: 0; }
   .jb-root .jb-control { gap: 1px; padding: 3px; }

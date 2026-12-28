@@ -13,7 +13,7 @@ import tempfile
 import time
 import zipfile
 
-from . import logbook, media, store as s
+from . import logbook, media, mixing, store as s
 
 
 MAX_ARCHIVE_BYTES = 8 * 1024**3
@@ -23,9 +23,10 @@ _MAX_IMAGE = 64 * 1024**2
 _CHUNK = 1024**2
 _IMAGES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".avif"}
 _VIDEOS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+_AUDIO = set(mixing.AUDIO_FORMATS)
 _INVALID = "归档结构、素材关联或文件校验有误，请重新导出。"
 _LIMIT = "项目归档超过容量或条目上限。"
-_PARAMS = {"模型", "画幅", "清晰度", "时长", "种子", "帧率", "分辨率", "时间", "用途",
+_PARAMS = {"模型", "画幅", "清晰度", "时长", "种子", "帧率", "分辨率", "时间", "用途", "音轨", "原声",
            "分类", "文档", "版本", "定位秒", "时间码", "镜头", "风格", "步骤", "参考图"}
 # Free text is never interpreted as a path. Drop a suspicious line in full, since
 # paths, headers and signed requests can contain spaces and quoted arguments.
@@ -79,9 +80,10 @@ def _object(pairs):
 class _References:
     """Translate original IDs to archive-local aliases, then aliases to fresh IDs."""
 
-    def __init__(self, ids, kinds):
+    def __init__(self, ids, kinds, durations):
         self.ids = ids
         self.kinds = kinds
+        self.durations = durations
 
     def asset(self, key, kind=None):
         _require(key in self.ids and (not kind or self.kinds[key] == kind),
@@ -89,7 +91,7 @@ class _References:
         return self.ids[key]
 
     def document(self, key):
-        if key in ("board", "cut"):
+        if key in ("board", "cut", "mix"):
             return key, ()
         _require(key.startswith("review-") and len(key) <= 200)
         pair = key[7:]
@@ -149,6 +151,15 @@ class _References:
             value = doc["value"]
             if key == "board":
                 content = self.board(value)
+            elif key == "mix":
+                mix = mixing.Mix.model_validate(value)
+                mix.check_times(self.durations)
+                content = mix.model_dump()
+                content["video"] = self.asset(mix.video, "video")
+                for track in content["tracks"]:
+                    _identifier(track["id"])
+                    track["label"] = _text(track["label"])[:80]
+                    track["asset"] = self.asset(track["asset"], "audio")
             elif key == "cut":
                 content = []
                 for clip in _rows(value):
@@ -185,7 +196,7 @@ class _References:
         for name, value in item["params"].items():
             if name in _PARAMS or re.fullmatch(r"片段 \d{1,3}", name):
                 if name == "文档":
-                    if value in ("board", "cut") or value.startswith("review-"):
+                    if value in ("board", "cut", "mix") or value.startswith("review-"):
                         params[name] = self.document(value)[0]
                 else:
                     params[name] = snapshot(value)
@@ -218,7 +229,7 @@ def _snapshot(pid):
                             (pid, _MAX_ASSETS + 1)).fetchall()
         _require(len(assets) <= _MAX_ASSETS, _LIMIT)
         ids = {a["id"]: f"m{i:06d}" for i, a in enumerate(assets)}
-        refs = _References(ids, {a["id"]: a["kind"] for a in assets})
+        refs = _References(ids, {a["id"]: a["kind"] for a in assets}, {a["id"]: a["duration"] for a in assets})
         prompts = [_prompt(p) for p in db.execute("select * from prompts where project=?", (pid,))]
         docs = {r["key"]: dict(value=json.loads(r["value"]), rev=r["rev"])
                 for r in db.execute("select * from docs where project=?", (pid,))}
@@ -241,11 +252,13 @@ def _original(row, pid):
         _require(s.all_rows("select 1 from jobs where project=? and id=?", pid, parts[1]))
     else:
         _require(parts[:2] == ("projects", pid), "素材不在当前项目目录内。")
-    _require(path.suffix.lower() in (_IMAGES if row["kind"] == "image" else _VIDEOS))
+    _require(path.suffix.lower() in {"image": _IMAGES, "video": _VIDEOS, "audio": _AUDIO}[row["kind"]])
     return path
 
 
 def _inspect(file, size):
+    if file.suffix.lower() in _AUDIO:
+        return mixing.inspect_audio(file)
     image = file.suffix.lower() in _IMAGES
     _require(not image or size <= _MAX_IMAGE, _LIMIT)
     meta = media.inspect_file(file)
@@ -337,10 +350,11 @@ def _manifest(src):
     _require(data["format"] == "jingchang-project" and type(data["version"]) is int and data["version"] == 1)
     expected = {"manifest.json", "manifest.sha256"}
     for i, item in enumerate(_rows(data["assets"])):
-        _require(item["id"] == f"m{i:06d}" and item["ext"] in _IMAGES | _VIDEOS)
+        _require(item["id"] == f"m{i:06d}" and item["ext"] in _IMAGES | _VIDEOS | _AUDIO)
         name = "media/" + item["id"] + item["ext"]
         _require(type(item["size"]) is int and item["size"] == src.getinfo(name).file_size > 0)
         _require(item["ext"] not in _IMAGES or item["size"] <= _MAX_IMAGE, _LIMIT)
+        _require(item["ext"] not in _AUDIO or item["size"] <= mixing.MAX_SOURCE_BYTES, _LIMIT)
         _require(re.fullmatch("[a-f0-9]{64}", item["sha256"]))
         expected.add(name)
     _require(expected == names)
@@ -348,7 +362,7 @@ def _manifest(src):
 
 
 def _unpack(src, data, folder):
-    assets, ids, kinds = [], {}, {}
+    assets, ids, kinds, durations = [], {}, {}, {}
     for item in data["assets"]:
         alias, ext = item["id"], item["ext"]
         aid = ids[alias] = s.uid()
@@ -357,8 +371,9 @@ def _unpack(src, data, folder):
             _require(_copy(inp, dest, item["size"]) == item["sha256"])
         meta = _inspect(file, item["size"])
         kinds[alias] = meta["kind"]
+        durations[alias] = meta["duration"]
         assets.append(dict(_metadata(item), id=aid, path=str(file), **meta))
-    refs = _References(ids, kinds)
+    refs = _References(ids, kinds, durations)
     prompts = [_prompt(p) for p in _rows(data["prompts"])]
     events = [refs.event(e) for e in _rows(data["events"])]
     return assets, refs.documents(data["documents"]), prompts, events
