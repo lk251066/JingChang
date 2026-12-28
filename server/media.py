@@ -138,6 +138,12 @@ def _still(path: Path, dest: Path, seek: str, filters: str = "", png: bool = Fal
         _run([*args, "-f", "image2", "-update", "1", str(tmp)], "视频取帧失败，请检查素材。")
 
 
+def _preview_scale(width: int) -> str:
+    # Use the display aspect ratio for anamorphic sources. FFmpeg 6 and 7
+    # support setsar as a filter but do not have the scale reset_sar option.
+    return f"scale=w={width}:h='max(2,round(ow/dar/2)*2)':flags=lanczos,setsar=1"
+
+
 def thumbnail(path: Path, dest: Path, time: float = 0.0, width: int = 480) -> None:
     if not isinstance(width, int) or not 1 <= width <= 4096:
         raise ValueError("缩略图宽度无效。")
@@ -157,7 +163,7 @@ def thumbnail(path: Path, dest: Path, time: float = 0.0, width: int = 480) -> No
                 raise ValueError("无法生成图片缩略图，请检查素材和保存位置。") from None
             return
     seek = _probe(path).seek(time)
-    _still(path, dest, seek, f"scale={width}:-2:flags=lanczos:reset_sar=1")
+    _still(path, dest, seek, _preview_scale(width))
 
 
 def capture(path: Path, dest: Path, time: float) -> None:
@@ -172,7 +178,7 @@ def strip(path: Path, dest: Path, count: int = 12) -> None:
     video = _probe(path)
     # Decode once. Duplicate the last sample if the stream ends slightly early.
     _still(path, dest, "0", f"fps={count}/{video.duration:.6f}:start_time=0,"
-           f"tpad=stop_mode=clone:stop={count},scale=240:-2:flags=lanczos:reset_sar=1,"
+           f"tpad=stop_mode=clone:stop={count},{_preview_scale(240)},"
            f"tile={count}x1")
 
 

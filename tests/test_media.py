@@ -75,6 +75,18 @@ class MediaTests(unittest.TestCase):
             self.assertEqual((thumb.format, thumb.size), ("JPEG", (160, 90)))
             self.assertGreater(thumb.getpixel((80, 45))[1], 220)
 
+    def test_previews_use_display_aspect_ratio_for_non_square_pixels(self):
+        src = self.folder / "anamorphic.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=blue:s=320x180:r=24:d=1,setsar=3/4",
+               "-c:v", "libx264", src)
+        dest = self.folder / "sample.jpg"
+        media.thumbnail(src, dest, width=160)
+        with Image.open(dest) as thumb:
+            self.assertEqual(thumb.size, (160, 120))
+        media.strip(src, dest, count=3)
+        with Image.open(dest) as strip:
+            self.assertEqual(strip.size, (3 * 240, 180))
+
     def test_rotated_video(self):
         src = self.folder / "rotated.mov"
         ffmpeg("-display_rotation", "90", "-i", self.sound, "-c", "copy", src)
