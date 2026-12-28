@@ -1,0 +1,19 @@
+# Build inputs only. Keep local projects, credentials, caches and Git history out.
+**
+!requirements.txt
+!launch.py
+!director.py
+!server/*.py
+!server/providers/*.py
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/public/brand.svg
+!web/public/eclipse.webp
+!web/src/**/*.ts
+!web/src/**/*.tsx
+!web/src/**/*.css
+
+!LICENSE
+!THIRD_PARTY_NOTICES.md

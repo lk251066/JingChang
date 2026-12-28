@@ -1,0 +1,18 @@
+services:
+  jingchang:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:8741:8741"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,mode=1777
+    volumes:
+      - jingchang-data:/var/lib/jingchang
+
+volumes:
+  jingchang-data:

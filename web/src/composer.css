@@ -1,0 +1,350 @@
+.jc-make {
+  --mk-bg: #101113;
+  --mk-surface: #161719;
+  --mk-field: #202124;
+  --mk-elevated: #1a1b1e;
+  --mk-line: #2b2d31;
+  --mk-border: #36383e;
+  --mk-dim: #a3a4ad;
+  --mk-sub: #c5c6cb;
+  --mk-ink: #f5f5f6;
+  --mk-pad: clamp(18px, 1.6vw, 28px);
+  --mk-gap: clamp(13px, 2.05vh, 22px);
+  --mk-frame-h: clamp(84px, 11.5vh, 125px);
+  display: flex;
+  flex: 1;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  color: var(--mk-ink);
+  background: var(--mk-bg);
+  overflow: hidden;
+  color-scheme: dark;
+  font-size: 14px;
+}
+
+.jc-make .mk-grow {flex: 1}
+.jc-make :is(.mk-settings,.mk-modal,.mk-rail) button {
+  transition: background-color .14s, border-color .14s, color .14s, opacity .14s;
+  cursor: pointer;
+}
+.jc-make :is(.mk-settings,.mk-modal,.mk-rail) button:disabled {cursor: default; opacity: .5}
+.jc-make :is(.mk-settings,.mk-modal,.mk-rail) button:focus-visible {outline: 2px solid var(--accent); outline-offset: 1px}
+.jc-make :is(.mk-icon,.mk-minor,.mk-primary,.mk-switch button,.mk-empty,.mk-tokens button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none;
+}
+.jc-make .mk-icon {width: 29px; height: 29px; border-radius: 6px; color: var(--mk-dim)}
+.jc-make .mk-icon:hover:not(:disabled) {background: #ffffff10; color: white}
+.jc-make :is(.mk-primary,.mk-minor) {padding: 0 17px; height: 38px; border-radius: 9px; font-size: 13px; font-weight: 600}
+.jc-make .mk-primary {background: var(--accent); color: #15180d}
+.jc-make .mk-primary:hover:not(:disabled) {background: color-mix(in srgb, var(--accent), #fff 18%)}
+.jc-make .mk-primary:active:not(:disabled) {background: color-mix(in srgb, var(--accent), #000 8%)}
+.jc-make .mk-minor {background: #252629; color: var(--mk-ink); border: 1px solid var(--mk-border)}
+.jc-make .mk-minor:hover:not(:disabled) {background: #303135}
+.jc-make .mk-spin {animation: mk-turn 1.2s linear infinite}
+@keyframes mk-turn {to {transform: rotate(360deg)}}
+
+/* 模型、输入与参数共用一列，确认入口始终可见。 */
+.jc-make .mk-settings {
+  background: var(--mk-surface);
+  width: clamp(348px, 29vw, 448px);
+  display: flex; flex-direction: column; flex: none;
+  min-height: 0; min-width: 0; border-right: 1px solid var(--mk-line);
+}
+.jc-make .mk-switch {
+  margin: 0 var(--mk-pad); border-bottom: 1px solid var(--mk-line);
+  display: flex; flex: none; height: clamp(49px, 6.9vh, 68px);
+}
+.jc-make .mk-switch button {position: relative; flex: 1; font-size: 14px; font-weight: 550; color: var(--mk-dim)}
+.jc-make .mk-switch button:hover,.jc-make .mk-switch button[aria-pressed=true] {color: white}
+.jc-make .mk-switch button[aria-pressed=true] svg {color: var(--accent)}
+.jc-make .mk-switch button[aria-pressed=true]::after {
+  content: ''; position: absolute; left: 18%; right: 18%; bottom: -1px;
+  height: 2px; border-radius: 2px; background: var(--accent);
+}
+.jc-make .mk-editor {
+  display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto;
+  gap: var(--mk-gap); padding: var(--mk-gap) var(--mk-pad) 12px; overscroll-behavior: contain;
+}
+.jc-make .mk-editor > * {flex: none; min-width: 0}
+.jc-make .mk-model {
+  display: flex; align-items: center; gap: 11px; background: var(--mk-field);
+  border: 1px solid var(--mk-border); border-radius: 10px; padding: 9px 13px 9px 10px; width: 100%; text-align: left;
+}
+.jc-make .mk-model:hover {background: #26272b; border-color: #55565c}
+.jc-make .mk-mark {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 9px;
+  color: #afd4ff; background: #293647;
+}
+.jc-make .mk-mark[data-source=grsai] {background: #39304a; color: #d5bafd}
+.jc-make .mk-mark[data-source=comfyui] {background: #2b372d; color: #bde8c1}
+.jc-make .mk-mark[data-source=codex_local] {background: #36373b; color: #f1f2f5}
+.jc-make .mk-mark[data-source=openai_image] {background: #203935; color: #99e6d4}
+.jc-make .mk-model-name {display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0}
+.jc-make .mk-model-name b {font-size: 14px; font-weight: 600; line-height: 20px}
+.jc-make .mk-model-name :is(b,small) {max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.jc-make .mk-model-name small,.jc-make .mk-capability small {font-size: 12px; line-height: 17px; color: var(--mk-dim)}
+.jc-make .mk-model-name em {margin-left: 8px; color: #ebbd79}
+.jc-make .mk-model > svg {margin-left: auto; color: var(--mk-dim)}
+.jc-make .mk-field-title {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 8px; height: 21px; flex: none; font-size: 13px;
+}
+.jc-make .mk-field-title b {font-weight: 560}
+.jc-make .mk-field-title :is(span,button) {color: var(--mk-dim); font-size: 12px}
+.jc-make .mk-field-title button {display: inline-flex; align-items: center; gap: 5px; min-height: 25px}
+.jc-make .mk-field-title button:hover {color: var(--accent)}
+.jc-make .mk-pair {display: flex; align-items: center; gap: 6px}
+.jc-make .mk-refs {display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px}
+.jc-make .mk-refs:has(> :only-child) {grid-template-columns: 1fr}
+.jc-make .mk-slot {
+  min-width: 0; position: relative; flex: 1; height: var(--mk-frame-h); border-radius: 10px;
+  overflow: hidden; background: #1e1f22; border: 1px dashed #44464e;
+}
+.jc-make .mk-refs .mk-slot:not(:only-child) {height: auto; aspect-ratio: 1}
+.jc-make .mk-slot[data-filled=true] {border: 1px solid #ffffff1d; background: #101113}
+.jc-make .mk-slot:is(:hover,:focus-within) {border-color: var(--mk-dim)}
+.jc-make .mk-slot[data-over=true] {border-color: var(--accent); border-style: solid; box-shadow: inset 0 0 0 2px var(--accent)}
+.jc-make .mk-frame {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 7px;
+  color: var(--mk-sub); font-size: 12px;
+}
+.jc-make .mk-frame:hover {color: white; background: #ffffff05}
+.jc-make .mk-frame > * {pointer-events: none}
+.jc-make .mk-frame img {width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0}
+.jc-make .mk-frame span {display: inline-flex; align-items: center; gap: 6px; line-height: 17px}
+.jc-make .mk-frame img + span {
+  position: absolute; left: 6px; bottom: 6px; background: #0c0d10cf; border-radius: 5px;
+  color: white; padding: 2px 6px; font-size: 11px;
+}
+.jc-make .mk-frame small {color: var(--mk-dim); font-size: 11px}
+.jc-make .mk-frame img + span small {color: #d1d2d5}
+.jc-make .mk-refs .mk-slot:not(:only-child) .mk-frame small {display: none}
+.jc-make .mk-refs .mk-slot:not(:only-child) .mk-frame span {font-size: 11px}
+.jc-make :is(.mk-slot-view,.mk-slot-remove,.mk-add-from-rail) {
+  position: absolute; top: 5px; right: 5px; width: 23px; height: 23px;
+  border-radius: 6px; background: #0c0d10ce; color: #f8f8f8; display: grid; place-items: center;
+}
+.jc-make .mk-slot-view {left: 5px; right: auto; opacity: 0}
+.jc-make :is(.mk-slot-view,.mk-slot-remove,.mk-add-from-rail):hover {color: #121410; background: var(--accent)}
+.jc-make .mk-slot:is(:hover,:focus-within) .mk-slot-view {opacity: 1}
+.jc-make .mk-swap {flex: none; color: var(--mk-sub); display: grid; place-items: center; width: 25px; height: 31px}
+.jc-make .mk-swap:hover:not(:disabled) {color: var(--accent)}
+.jc-make .mk-tokens {display: flex; align-items: center; gap: 5px; margin-top: 8px; flex-wrap: wrap; font-size: 11px; color: var(--mk-dim)}
+.jc-make .mk-tokens button {color: var(--mk-ink); border-radius: 5px; padding: 3px 6px; background: var(--mk-line)}
+.jc-make .mk-tokens button:hover {color: var(--accent)}
+
+.jc-make .mk-editor > .mk-prompt {display: flex; flex-direction: column; flex: 1 0 auto; min-height: 175px}
+.jc-make .mk-write {
+  display: flex; flex: 1; flex-direction: column; border: 1px solid var(--mk-border);
+  background: #111214; border-radius: 11px; overflow: hidden; min-height: 145px; transition: border-color .2s;
+}
+.jc-make .mk-write:focus-within,.jc-make .mk-search:focus-within {border-color: color-mix(in srgb, var(--accent), #161719 40%)}
+.jc-make :is(.mk-write,.mk-modal) textarea {
+  width: 100%; resize: none; padding: 12px 14px 0; outline: 0; background: transparent;
+  border: 0; color: #e9e9ed; font: inherit; font-size: 14px; line-height: 1.8; scrollbar-width: thin;
+}
+.jc-make .mk-write textarea {flex: 1; height: 0; min-height: 100px}
+.jc-make .mk-write-tools {display: flex; align-items: center; gap: 4px; padding: 3px 6px 4px 13px; flex: none}
+.jc-make .mk-write-tools small {color: var(--mk-dim); font-size: 11px; font-variant-numeric: tabular-nums}
+.jc-make .mk-options {display: flex; gap: 9px}
+.jc-make .mk-option {flex: 1; min-width: 0; color: var(--mk-sub); font-size: 12px}
+.jc-make :is(.mk-choice,.mk-kind-filter,.mk-route) {display: flex; align-items: center; position: relative; min-width: 0}
+.jc-make :is(.mk-choice,.mk-kind-filter,.mk-route) select {
+  border-radius: 8px; appearance: none; padding: 0 24px 0 10px; width: 100%; height: 37px; font-size: 13px;
+  border: 1px solid var(--mk-border); color: var(--mk-ink); background: var(--mk-field); cursor: pointer;
+}
+.jc-make :is(.mk-choice,.mk-kind-filter,.mk-route) svg {
+  position: absolute; pointer-events: none; right: 9px; color: var(--mk-dim);
+}
+.jc-make .mk-choice {margin-top: 6px}
+.jc-make .mk-choice select:disabled {color: var(--mk-sub); opacity: 1; cursor: default; padding-right: 6px}
+.jc-make :is(.mk-choice,.mk-kind-filter,.mk-route) select:enabled:hover {border-color: #5b5c62}
+.jc-make :is(.mk-choice,.mk-kind-filter,.mk-route) select:focus-visible {outline: 1px solid var(--accent)}
+.jc-make .mk-invalid {color: #eec07e; font-size: 12px; display: flex; align-items: center; gap: 6px}
+.jc-make .mk-hint {font-size: 12px; line-height: 1.65; margin: -3px 0 0; color: var(--mk-dim); overflow-wrap: anywhere}
+.jc-make .mk-footer {
+  flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 13px var(--mk-pad) 14px; border-top: 1px solid var(--mk-line);
+}
+.jc-make .mk-submit {width: 100%; height: 45px; border-radius: 10px; font-size: 14px; gap: 8px; font-weight: 650}
+.jc-make .mk-submit span {margin-left: 5px; padding-left: 13px; font-size: 13px; border-left: 1px solid #12150b38}
+.jc-make .mk-footer small {font-size: 11px; line-height: 16px; color: var(--mk-dim); text-align: center}
+
+/* 预览区让出固定的一行素材，沿用全局播放器。 */
+.jc-make .mk-workspace {min-width: 0; min-height: 0; display: flex; flex-direction: column; flex: 1}
+.jc-make .mk-monitor {min-width: 0; min-height: 0; display: flex; flex: 1; flex-direction: column}
+.jc-make .mk-rail {
+  --mk-thumb: clamp(72px, 9.2vh, 118px);
+  display: flex; flex-direction: column; flex: none; padding: 0 var(--mk-pad) 10px;
+  border-top: 1px solid var(--mk-line); background: #141517; min-width: 0;
+}
+.jc-make .mk-rail-head {display: flex; align-items: center; height: 49px; gap: 6px; flex: none}
+.jc-make .mk-rail-head > button[aria-pressed] {
+  font-size: 13px; font-weight: 550; color: var(--mk-dim); margin-right: 13px; white-space: nowrap;
+  height: 100%; display: inline-flex; align-items: center; gap: 6px;
+}
+.jc-make .mk-rail-head > button[aria-pressed]:hover,.jc-make .mk-rail-head > button[aria-pressed=true] {color: white}
+.jc-make .mk-rail-head > button[aria-pressed] small {color: var(--mk-dim); font-size: 12px; font-weight: 450}
+.jc-make .mk-rail-head > button[aria-pressed=true] small {color: var(--accent)}
+.jc-make .mk-kind-filter select {padding: 0 20px 0 7px; height: 28px; font-size: 12px; color: var(--mk-sub); border-color: transparent}
+.jc-make .mk-kind-filter svg {right: 5px}
+.jc-make :is(.mk-progress,.mk-use-job) {
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+  padding: 0 7px; height: 28px; font-size: 12px; color: var(--mk-sub); border-radius: 6px;
+}
+.jc-make :is(.mk-progress,.mk-use-job):hover {color: white; background: #ffffff0e}
+.jc-make .mk-progress b {font-size: 11px; min-width: 25px; text-align: right; color: var(--accent); font-variant-numeric: tabular-nums}
+.jc-make .mk-progress progress {width: 52px; height: 4px; border: none; border-radius: 3px; appearance: none; accent-color: var(--accent)}
+.jc-make .mk-progress progress::-webkit-progress-bar {background: #383a3f; border-radius: 3px}
+.jc-make .mk-progress progress::-webkit-progress-value {background: var(--accent); border-radius: 3px}
+.jc-make .mk-gallery {position: relative; min-width: 0}
+.jc-make .mk-track {
+  display: flex; align-items: flex-start; gap: 12px; min-width: 0; height: calc(var(--mk-thumb) + 28px);
+  padding: 2px; margin: 0 -2px; overflow: auto hidden; scrollbar-width: none; overscroll-behavior-inline: contain;
+}
+.jc-make .mk-track::-webkit-scrollbar {display: none}
+.jc-make .mk-tile {position: relative; flex: 0 0 calc(var(--mk-thumb) * 1.65); min-width: 0}
+.jc-make .mk-tile > button:first-child {display: block; width: 100%; text-align: left; color: var(--mk-sub)}
+.jc-make .mk-tile > button > span {
+  display: block; position: relative; overflow: hidden; width: 100%; height: var(--mk-thumb);
+  background: #222327; border-radius: 8px; outline: 1px solid #ffffff0c;
+}
+.jc-make .mk-tile button[aria-current=true] > span {outline: 2px solid var(--accent)}
+.jc-make .mk-tile button[aria-current=true] em {color: var(--accent)}
+.jc-make .mk-tile img {
+  width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; pointer-events: none;
+  transition: transform .25s; display: block;
+}
+.jc-make .mk-tile:hover img {transform: scale(1.04)}
+.jc-make .mk-tile small {
+  position: absolute; bottom: 5px; right: 5px; color: white; background: #090a0cce; font-size: 10px;
+  line-height: 16px; padding: 1px 5px; border-radius: 4px; display: flex; align-items: center; gap: 4px;
+}
+.jc-make .mk-tile em {
+  width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-top: 6px; font-size: 12px; font-style: normal; line-height: 17px;
+}
+.jc-make .mk-add-from-rail {opacity: 0}
+.jc-make .mk-tile:is(:hover,:focus-within) .mk-add-from-rail {opacity: 1}
+.jc-make .mk-page {
+  position: absolute; top: calc(var(--mk-thumb) / 2 - 14px); width: 32px; height: 32px;
+  border-radius: 50%; background: #202124f5; color: white; box-shadow: 0 3px 15px #0007;
+  border: 1px solid #fff2; display: grid; place-items: center;
+}
+.jc-make .mk-page:hover {background: #38393d}
+.jc-make .mk-left {left: -11px}
+.jc-make .mk-right {right: -11px}
+.jc-make .mk-empty {width: 100%; min-height: 85px; font-size: 13px; gap: 10px; color: var(--mk-dim)}
+.jc-make .mk-empty button {color: var(--accent)}
+
+/* 原生模态层保留键盘焦点和 Esc 行为。 */
+.jc-make .mk-modal {
+  color: var(--mk-ink); background: var(--mk-elevated); width: min(550px, calc(100vw - 32px));
+  max-width: none; max-height: calc(100dvh - 40px); padding: 0; border: 1px solid var(--mk-border);
+  margin: auto; border-radius: 17px; box-shadow: 0 20px 90px #0009; overflow: hidden;
+}
+.jc-make .mk-modal::backdrop {background: #030406af; backdrop-filter: blur(5px)}
+.jc-make .mk-modal[data-mode=models] {width: min(760px, calc(100vw - 32px))}
+.jc-make .mk-modal:is([data-mode=image],[data-mode=prompt]) {width: min(840px, calc(100vw - 32px))}
+.jc-make .mk-modal-content {display: flex; flex-direction: column; max-height: calc(100dvh - 44px); padding: 0 23px; min-height: 0}
+.jc-make .mk-modal-head {height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 15px; flex: none}
+.jc-make .mk-modal-head strong {font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis}
+.jc-make .mk-modal-head .mk-icon {margin-right: -6px}
+.jc-make .mk-actions {min-height: 76px; flex: none; display: flex; gap: 10px; align-items: center; justify-content: flex-end}
+.jc-make .mk-actions small {display: flex; align-items: center; margin-right: auto; color: var(--mk-dim); font-size: 12px; gap: 6px}
+.jc-make .mk-filter-row {display: flex; gap: 10px; flex: none}
+.jc-make .mk-search {
+  flex: 1; display: flex; align-items: center; height: 41px; color: var(--mk-dim); padding: 0 9px 0 12px;
+  gap: 9px; background: var(--mk-bg); border: 1px solid var(--mk-border); border-radius: 8px; min-width: 0;
+}
+.jc-make .mk-search input {
+  width: 100%; flex: 1; border: 0; background: transparent; outline: none; min-width: 0; font-size: 14px; color: var(--mk-ink);
+}
+.jc-make .mk-route select {height: 41px; min-width: 120px; padding: 0 31px 0 13px}
+.jc-make .mk-browse-tabs {display: flex; gap: 5px; padding: 14px 0; align-items: center; font-size: 13px; flex: none}
+.jc-make .mk-browse-tabs button {color: var(--mk-sub); border-radius: 7px; padding: 5px 13px}
+.jc-make .mk-browse-tabs button:hover {color: white}
+.jc-make .mk-browse-tabs button[aria-pressed=true] {color: var(--accent); background: color-mix(in srgb,var(--accent) 10%, transparent)}
+.jc-make .mk-browse-tabs span {margin-left: auto; color: var(--mk-dim); font-size: 12px}
+.jc-make .mk-model-scroll {
+  margin: 0 -13px 12px; padding: 0 5px; overflow-y: auto; min-height: 0;
+  overscroll-behavior: contain; height: clamp(240px, 61dvh, 630px);
+}
+.jc-make .mk-model-item {
+  width: 100%; padding: 12px 10px; border-radius: 9px; background: transparent; text-align: left;
+  display: grid; grid-template-columns: 34px minmax(0, 1.3fr) minmax(0, 1fr) 82px 16px; gap: 12px;
+  align-items: center; color: var(--mk-ink); margin-bottom: 2px;
+}
+.jc-make .mk-model-item:hover {background: #ffffff0a}
+.jc-make .mk-model-item[aria-pressed=true] {background: color-mix(in srgb,var(--accent) 7%,transparent)}
+.jc-make .mk-checked {color: var(--accent)}
+.jc-make .mk-capability {display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--mk-sub)}
+.jc-make .mk-price {font-size: 12px; color: var(--mk-sub); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums}
+.jc-make .mk-conflict {border-top: 1px solid var(--mk-line); flex: none}
+.jc-make .mk-conflict p {margin: 12px 0 0; font-size: 13px; line-height: 1.65; color: #ead1ab}
+.jc-make .mk-confirm-body {overflow-y: auto; min-height: 0; overscroll-behavior: contain}
+.jc-make .mk-confirm-body > p {font-size: 13px; line-height: 1.75; color: var(--mk-dim); margin: 12px 0 0}
+.jc-make .mk-confirm-body > .mk-budget-hint {
+  padding: 8px 12px; border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent);
+  color: var(--mk-ink); overflow-wrap: anywhere; white-space: pre-line;
+}
+.jc-make .mk-confirm-head {display: flex; align-items: center; gap: 12px}
+.jc-make .mk-bill {display: flex; flex-direction: column; text-align: right; gap: 3px; flex: none}
+.jc-make .mk-bill strong {font-size: 18px; font-weight: 620; color: var(--accent)}
+.jc-make .mk-bill small {font-size: 12px; color: var(--mk-dim)}
+.jc-make .mk-confirm-params {display: flex; gap: 0; align-items: center; margin: 18px 0 15px; flex-wrap: wrap; font-size: 13px; color: var(--mk-sub)}
+.jc-make .mk-confirm-params span + span::before {content: '·'; margin: 0 11px; color: #777982}
+.jc-make .mk-confirm-refs {display: flex; gap: 9px; overflow-x: auto; margin-bottom: 13px}
+.jc-make .mk-confirm-refs figure {flex: 0 0 87px; margin: 0}
+.jc-make .mk-confirm-refs img {width: 87px; height: 58px; object-fit: contain; background: var(--mk-bg); border-radius: 6px}
+.jc-make .mk-confirm-refs figcaption {margin: 5px 0; font-size: 11px; color: var(--mk-dim)}
+.jc-make .mk-summary {
+  white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.75; font-size: 13px;
+  margin: 10px 0 0; padding: 12px 15px; max-height: clamp(90px, 25dvh, 300px);
+  overflow-y: auto; color: #e5e5e9; background: var(--mk-bg); border-radius: 9px;
+}
+.jc-make .mk-confirm-body > .mk-caution {display: flex; align-items: flex-start; gap: 9px; margin: 16px 0 0; font-size: 12px; color: #e5c799}
+.jc-make .mk-caution svg {margin-top: 3px}
+.jc-make .mk-modal[data-mode=prompt] textarea {
+  height: min(61dvh, 630px); min-height: 0; padding: 16px; background: var(--mk-bg);
+  border: 1px solid var(--mk-border); border-radius: 10px; line-height: 1.9; font-size: 15px;
+}
+.jc-make .mk-image-view {max-height: 70dvh; width: 100%; min-height: 0; object-fit: contain; border-radius: 7px; background: #08090a}
+
+@media (max-height: 780px) {
+  .jc-make {--mk-gap: 12px; --mk-frame-h: 80px}
+  .jc-make .mk-switch {height: 48px}
+  .jc-make .mk-editor {padding-bottom: 8px}
+  .jc-make .mk-model {padding-top: 7px; padding-bottom: 7px}
+  .jc-make .mk-editor > .mk-prompt {min-height: 160px}
+  .jc-make .mk-write {min-height: 130px}
+  .jc-make .mk-write textarea {min-height: 92px; padding-top: 9px; line-height: 1.7}
+  .jc-make .mk-field-title {margin-bottom: 7px}
+  .jc-make .mk-footer {gap: 6px; padding-top: 10px; padding-bottom: 10px}
+  .jc-make .mk-submit {height: 42px}
+  .jc-make .mk-rail {--mk-thumb: 68px; padding-bottom: 8px}
+  .jc-make .mk-rail-head {height: 43px}
+}
+@media (max-width: 1160px) {
+  .jc-make .mk-rail-head > button[aria-pressed] {margin-right: 6px}
+  .jc-make .mk-rail-head .mk-progress progress {display: none}
+  .jc-make .mk-rail-head {gap: 4px}
+  .jc-make .mk-rail-head .mk-use-job {font-size: 0; gap: 0}
+}
+
+
+
+@media (max-height: 530px) {
+  .jc-make .mk-rail {--mk-thumb: 48px; padding-bottom: 3px}
+  .jc-make .mk-rail-head {height: 36px}
+  .jc-make .mk-tile em {display: none}
+  .jc-make .mk-track {height: 55px}
+  .jc-make .mk-modal-head {height: 46px}
+  .jc-make .mk-browse-tabs {padding: 5px 0}
+}
+@media (prefers-reduced-motion: reduce) {
+  .jc-make .mk-spin {animation: none}
+  .jc-make .mk-tile img,.jc-make :is(.mk-settings,.mk-modal,.mk-rail) button {transition: none}
+}

@@ -1,0 +1,10 @@
+# Inputs to the lock in requirements.txt. Use that file for installations.
+fastapi==0.169.1
+httpx==0.28.1
+pillow==13.0.0
+pydantic==2.14.4
+python-multipart==0.0.37
+starlette==1.11.2
+uvicorn==0.58.0
+# The local progress stream uses the proxy= argument added in 15.
+websockets>=15,<18
