@@ -9,6 +9,8 @@
 | [Runway Workflows](https://help.runwayml.com/hc/en-us/articles/45763528999699-Introduction-to-Workflows) 的可复用流程 | 按画布版本批量核对输入与预算，确认后逐镜追踪 | 按前置镜头的选用结果自动编排下一组任务 |
 | [Frame.io](https://help.frame.io/en/articles/9952618-comparison-viewer) 的版本对比 | 双片同步、分屏、时间笔记、指定版本和解决状态 | 离线批注交换与冲突合并 |
 
+关于导演拆镜、按镜分配模型、画面比较和自动选片的设计取舍与可复现实验，见[制片流程调研](workflow.md)。
+
 ## 一次调用如何成为一条可复查的记录
 
 1. 浏览器或 `director.py` 向本机服务发送同一套项目请求。项目、资产、文档版本、活动与任务保存在 SQLite，媒体原件放在数据目录。

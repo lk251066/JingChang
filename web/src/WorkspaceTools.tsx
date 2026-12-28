@@ -52,7 +52,7 @@ export function Finder({state,close,open,choose,detail,go}:{
  const [q,Q]=useState(''),[index,I]=useState(0)
  const box=useRef<HTMLDivElement>(null)
  const term=q.trim().toLowerCase()
- const commands:Hit[]=['制作现场','生成工坊','分镜画布','提示词库','对比审片','批量制片'].map((name,i)=>({name,type:'前往',detail:'',trigger:()=>go(i)}))
+ const commands:Hit[]=['制作现场','生成工坊','分镜画布','提示词库','对比审片','批量制片','AI 导演','智能选片'].map((name,i)=>({name,type:'前往',detail:'',trigger:()=>go(i)}))
  for(const [id,name] of [['cut','打开剪辑台'],['mix','打开混音台'],['proof','预演 · 动态分镜'],['queue','查看任务队列'],['settings','管理模型连接'],['library','浏览项目素材'],['projects','切换项目']])commands.push({name,type:'操作',detail:'',trigger:()=>open(id)})
  const has=(s:string)=>s.toLowerCase().includes(term)
  const assets=state.assets.filter(a=>has(a.name+' '+a.category)).map(a=>({name:a.name,type:a.category,detail:a.kind==='video'?fmt(a.duration):a.width+' × '+a.height,thumb:a.thumb,trigger:()=>choose(a)}))

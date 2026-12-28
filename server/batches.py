@@ -1,5 +1,6 @@
 """从一个已保存的画布版本生成制片计划，确认整批后才创建可执行任务。"""
 from collections import Counter
+import hashlib
 import json
 import time
 
@@ -60,15 +61,16 @@ def _board(db, pid, rev):
 
 
 def _spec(batch, item):
-    return {key: batch[key] for key in ("model", "ratio", "resolution")} | {
+    selection = item if "routing" in batch else batch
+    return {key: selection[key] for key in ("model", "ratio", "resolution")} | {
         key: item[key] for key in ("prompt", "inputs", "duration")
     }
 
 
 def _prices(batch, prices):
-    provider = batch["provider"]
     total = unknown = quota = 0
     for item, price in zip(batch["items"], prices, strict=True):
+        provider = item["provider"] if "routing" in batch else batch["provider"]
         if provider == "codex_local":
             cents = None
             quota += 1
@@ -155,29 +157,34 @@ def _item(pid, batch, model, card, number):
     return item
 
 
-@router.post("/plan")
-def plan(pid: str, body: Selection):
+def _selected(pid, rev, shots):
     s.project(pid)
     with s.db() as db:
-        cards = [c for c in _board(db, pid, body.rev) if c["kind"] == "shot"]
+        cards = [c for c in _board(db, pid, rev) if c["kind"] == "shot"]
     if not cards:
         raise ValueError("请先在画布中保存镜头")
     if any(not isinstance(c["id"], str) or not c["id"].strip() for c in cards):
         raise ValueError("分镜编号无效，请检查画布")
     ids = [c["id"] for c in cards]
-    if len(set(ids)) != len(ids) or len(set(body.shots)) != len(body.shots):
+    if len(set(ids)) != len(ids) or len(set(shots)) != len(shots):
         raise ValueError("镜头编号重复，请重新选择")
-    wanted = set(body.shots or ids)
+    wanted = set(shots or ids)
     if not wanted.issubset(ids):
         raise ValueError("包含不存在的镜头或便签，请刷新画布")
     if len(wanted) > MAX_SHOTS:
         raise ValueError(f"每批最多 {MAX_SHOTS} 镜，请分批选择")
+    return [(n, c) for n, c in enumerate(cards, 1) if c["id"] in wanted]
+
+
+@router.post("/plan")
+def plan(pid: str, body: Selection):
+    selected = _selected(pid, body.rev, body.shots)
     model = next((m for m in jobs.catalog() if m["id"] == body.model), None)
     info = model or {}
     batch = dict(id="", rev=body.rev, model=body.model, ratio=body.ratio, resolution=body.resolution,
                  provider=info.get("provider", ""), kind=info.get("kind", ""), source_label=info.get("source_label", ""),
                  status="plan", created=time.time(), expires=0, items=[])
-    items = [_item(pid, batch, model, c, n) for n, c in enumerate(cards, 1) if c["id"] in wanted]
+    items = [_item(pid, batch, model, c, n) for n, c in selected]
     batch["items"] = items
     # 不让同一参数在整批确认时触发单单防重，提前指出所有冲突镜头。
     keys = [(i["prompt"], tuple(i["inputs"]), i["duration"]) for i in items]
@@ -189,18 +196,42 @@ def plan(pid: str, body: Selection):
     return batch
 
 
-def _preflight(pid, batch):
+def _source(model):
+    """可切换的服务端点只参与本机校验，地址与配置不进入公开快照。"""
+    provider = model["provider"]
+    target = [model["id"], provider, model["kind"], model.get("source_label", "")]
+    adapter = jobs.providers[provider]
+    if adapter is jobs.comfyui:
+        target.append(adapter._address())
+    elif adapter is jobs.openai_image:
+        target.append(adapter._config())
+    return hashlib.sha256(s.js(target).encode()).hexdigest()
+
+
+def _preflight(pid, batch, expected=None):
     orders = []
-    for item in batch["items"]:
+    routed = "routing" in batch
+    catalog = {m["id"]: m for m in jobs.catalog()} if routed else {}
+    for index, item in enumerate(batch["items"]):
         try:
+            selection = item if routed else batch
+            if routed:
+                current = catalog.get(item["model"])
+                if not current or _source(current) != expected[index]["source"]:
+                    raise ValueError("服务来源已变化，请重新规划")
             model, spec, price = jobs.preflight(pid, _spec(batch, item))
-            if model["provider"] != batch["provider"] or model.get("source_label", "") != batch["source_label"]:
+            if model["provider"] != selection["provider"] or model.get("source_label", "") != selection["source_label"]:
                 raise ValueError("服务来源已变化，请重新预检")
+            order = dict(spec=spec, price=price, provider=model["provider"], name=model["name"])
+            if routed:
+                order["source"] = _source(model)
+                if order["source"] != expected[index]["source"] or spec["_hashes"] != expected[index]["spec"]["_hashes"]:
+                    raise ValueError("服务来源或输入图已变化，请重新规划")
         except ValueError as exc:
             raise ValueError(f"第 {item['number']} 镜预检失败，{jobs.safe(exc)}") from None
         except Exception:
             raise ValueError(f"第 {item['number']} 镜无法预检，请检查素材和服务连接") from None
-        orders.append(dict(spec=spec, price=price, provider=model["provider"], name=model["name"]))
+        orders.append(order)
     return orders
 
 
@@ -209,6 +240,12 @@ def _check_project(db, pid, batch):
     if db.execute("select 1 from prefs where key=? and val='1'", ("pause:" + pid,)).fetchone():
         raise ValueError("项目已暂停，整批未提交")
     snapshot = budget._read(db, pid)
+    if "routing" in batch:
+        route = batch["routing"]
+        if route["max_cents"] is not None and batch["total_cents"] > route["max_cents"]:
+            raise ValueError("整批报价超出本次路由上限，请重新规划")
+        if batch["unpriced"] and not route["allow_unpriced"]:
+            raise ValueError("本次路由未允许未报价任务，请重新规划")
     if batch["unpriced"] and snapshot["block_unpriced"]:
         raise ValueError("项目预算已拦截未报价任务，整批未提交")
     left = snapshot["remaining_cents"]
@@ -216,10 +253,21 @@ def _check_project(db, pid, batch):
         raise ValueError(f"整批报价 {budget._money(batch['total_cents'])} 超出项目预算，剩余 {budget._money(max(0, left))}")
 
 
+def _routing_params(batch):
+    rule = batch["routing"]
+    return {
+        "调度策略": "按顺序优先" if rule["strategy"] == "priority" else "少占预算",
+        "本批上限": "按项目预算" if rule["max_cents"] is None else budget._money(rule["max_cents"]),
+        "手动锁定": f"{len(rule['locks'])} 镜",
+        "逐镜型号": "、".join(f"{i['number']} 镜 {i['model'] or '未分配'}" for i in batch["items"]),
+    }
+
+
 def _event(db, pid, batch, actor, preview):
+    params = _routing_params(batch) if "routing" in batch else {"型号": batch["model"]}
     logbook.emit(pid, actor, "生成", ("批量预检" if preview else "整批确认") + f" · {len(batch['items'])} 镜",
                  "尚未提交生成。" if preview else "已确认整批，按镜头分别跟踪生成结果。",
-                 params={"批次": batch["id"], "分镜版本": str(batch["rev"]), "型号": batch["model"],
+                 params={"批次": batch["id"], "分镜版本": str(batch["rev"]), **params,
                          "已知报价": budget._money(batch["total_cents"]), "未报价": str(batch["unpriced"]),
                          "Codex 次数": str(batch["codex_quota"])},
                  status="待确认" if preview else "完成", connection=db)
@@ -231,32 +279,52 @@ def draft(pid: str, body: Selection, req: Request):
     snapshot = plan(pid, body)
     if not snapshot["provider"]:
         raise ValueError("无法保存未知型号的计划")
+    model = next(m for m in jobs.catalog() if m["id"] == body.model)
+    return _save_draft(pid, snapshot, req, model["name"])
+
+
+def _save_draft(pid, snapshot, req, name):
     snapshot.update(id=s.uid(), status="draft")
     errors = sum(bool(item["error"]) for item in snapshot["items"])
     count = len(snapshot["items"])
-    model = next(m for m in jobs.catalog() if m["id"] == body.model)
+    params = _routing_params(snapshot) if "routing" in snapshot else {
+        "模型": snapshot["model"], "画幅": snapshot["ratio"], "清晰度": snapshot["resolution"]
+    }
     with s.db() as db:
         db.execute("begin immediate")
-        _board(db, pid, body.rev)
+        _board(db, pid, snapshot["rev"])
         db.execute("insert into batches(id,project,created,snapshot,orders) values(?,?,?,?,?)",
                    (snapshot["id"], pid, snapshot["created"], s.js(snapshot), "[]"))
         logbook.emit(pid, _actor(req), "分镜", f"离线计划 · {count} 镜",
-                     f"{model['name']}，{errors} 镜需要调整。仅作核对，未提交生成。" if errors else
-                     f"{model['name']}，全部通过本机检查。未查询服务或提交生成。",
-                     params={"批次": snapshot["id"], "版本": str(body.rev), "模型": body.model,
-                             "画幅": body.ratio, "清晰度": body.resolution},
+                     f"{name}，{errors} 镜需要调整。仅作核对，未提交生成。" if errors else
+                     f"{name}，全部通过本机检查。未查询服务或提交生成。",
+                     params={"批次": snapshot["id"], "版本": str(snapshot["rev"]), **params},
                      status="计划", connection=db)
     return snapshot
 
 
 @router.post("/preview")
 def preview(pid: str, body: Selection, req: Request):
-    batch = plan(pid, body)
+    return _save_preview(pid, plan(pid, body), req)
+
+
+def _save_preview(pid, batch, req, expected=None):
     bad = [i for i in batch["items"] if i["error"]]
     if bad:
         raise ValueError(f"有 {len(bad)} 镜需要修改，第 {bad[0]['number']} 镜，{bad[0]['error']}")
-    orders = _preflight(pid, batch)
+    if "routing" in batch:
+        with s.db() as db:
+            db.execute("begin")
+            _check_project(db, pid, batch)
+    orders = _preflight(pid, batch, expected)
+    estimates = [i["price_cents"] for i in batch["items"]]
     _prices(batch, [o["price"] for o in orders])
+    if "routing" in batch:
+        for item, old in zip(batch["items"], estimates, strict=True):
+            if old != item["price_cents"]:
+                item["plan_price_cents"] = old
+                current = item["price_cents"]
+                item["reason"] += "。预检更新为" + ("未报价" if current is None else budget._money(current))
     now = time.time()
     batch.update(id=s.uid(), status="preview", created=now, expires=now + 300)
     for item in batch["items"]:
@@ -355,8 +423,9 @@ def confirm(pid: str, bid: str, body: Approval, req: Request):
             return _public(db, row)
         batch = json.loads(row["snapshot"])
         _verify(db, pid, batch, body)
-    orders = _preflight(pid, batch)
-    if json.loads(row["orders"]) != orders:
+    expected = json.loads(row["orders"])
+    orders = _preflight(pid, batch, expected)
+    if expected != orders:
         raise ValueError("报价、参考图或接口配置已变化，整批未提交，请重新预检")
     actor = _actor(req)
     with s.db() as db:
@@ -379,6 +448,8 @@ def confirm(pid: str, bid: str, body: Approval, req: Request):
             job = db.execute("select * from jobs where id=?", (jid,)).fetchone()
             jobs.approve(db, job, actor, now)
             item["job"] = jid
+        if "routing" in batch:
+            batch["approval"] = body.model_dump()
         db.execute("update batches set confirmed=?,snapshot=?,orders='[]' where project=? and id=?",
                    (now, s.js(batch), pid, bid))
         _event(db, pid, batch, actor, False)

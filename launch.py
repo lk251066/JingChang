@@ -16,6 +16,9 @@ def active():
         return False
 def start():
     DATA.mkdir(exist_ok=True,parents=True)
+    weights=ROOT/'models'/'dinov2-small'/'model.onnx'
+    if 'JINGCHANG_DINOV2_ONNX' not in os.environ and weights.is_file():
+        os.environ['JINGCHANG_DINOV2_ONNX']=str(weights)
     if not (ROOT/'web'/'dist'/'index.html').is_file():
         raise SystemExit('请先在 web 目录执行 npm ci 和 npm run build。')
     if '--serve' in sys.argv:

@@ -651,11 +651,12 @@ kbd,.quick-find label button{font-family:inherit;padding:2px 7px;border-radius:5
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}
 }
 
-.jc-dock nav{gap:clamp(2px,calc(2vh - 11px),10px);margin-top:clamp(6px,1vh,12px)}
-.jc-dock nav button{height:clamp(44px,calc(8vh - 9px),58px)}
+.jc-dock nav{gap:clamp(1px,calc(1.8vh - 12px),8px);margin-top:clamp(6px,1vh,12px)}
+.jc-dock nav button{height:clamp(40px,calc(6.5vh - 5px),58px)}
 .jc-dock nav hr{margin:3px 0}
-@media(max-height:715px){
- .jc-dock nav button{height:39px;gap:1px}
+@media(max-height:760px){
+ .jc-dock nav{gap:clamp(2px,calc(6vh - 37px),8px)}
+ .jc-dock nav button{height:clamp(35px,calc(8vh - 15px),39px);gap:1px}
  .jc-dock nav button svg{width:17px;height:17px}
  .jc-dock .dock-bottom{padding-bottom:6px;gap:3px}
 }

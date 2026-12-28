@@ -1,0 +1,196 @@
+.jct {
+  --tk-border: #35373c;
+  --tk-text: #c9cbd2;
+  --tk-field: #202125;
+  --tk-padding: clamp(16px,1.35vw,25px);
+  --tk-mono: 'SFMono-Regular', Consolas, monospace;
+  display: flex; flex: 1; flex-direction: column; width: 100%; height: 100%;
+  min-width: 0; min-height: 0; overflow: hidden; background: #101113; color: var(--text);
+  color-scheme: dark; font-variant-numeric: tabular-nums; font-size: 13px;
+}
+.jct :is(h2,h3,p) {margin: 0}
+.jct h2 {font-size: 17px; font-weight: 600}
+.jct h3 {font-size: 14px; font-weight: 600; line-height: 21px; display: flex; align-items: center; justify-content: space-between; gap: 10px; overflow-wrap: anywhere}
+.jct h3 span {color: var(--muted); font-size: 12px; font-weight: 400; flex: none}
+.jct p {font-size: 12px; line-height: 1.68; color: var(--muted); overflow-wrap: anywhere}
+.jct svg {width: 16px; height: 16px}
+.jct button {color: var(--tk-text); display: inline-flex; align-items: center; gap: 7px; border-radius: 7px; white-space: nowrap}
+.jct button:hover:enabled {color: #fff; background: #ffffff0b}
+.jct input:focus-visible,.jct select:focus-visible {outline: 1px solid var(--accent); outline-offset: 1px}
+.jct .tk-fill {flex: 1}
+.jct :is(.tk-row,.tk-header,.tk-tabs,.tk-status,.tk-history,.tk-search,.tk-error) {display: flex; align-items: center; gap: 10px; min-width: 0}
+.jct :is(.tk-row,.tk-status) > span {color: var(--muted); font-size: 12px}
+.jct :is(.tk-icon,.tk-minor,.tk-primary,.tk-link,.tk-follow) {flex: none; justify-content: center; padding: 0 12px; height: 34px; font-size: 13px}
+.jct .tk-icon {width: 29px; height: 29px; color: var(--muted); padding: 0}
+.jct .tk-link {font-size: 12px; padding: 0 4px; gap: 5px; height: 27px}
+.jct .tk-link:hover:enabled {color: var(--accent)}
+.jct .tk-minor {background: var(--tk-field); border: 1px solid var(--tk-border)}
+.jct .tk-minor:hover:enabled {background: #2b2c31; border-color: #51545b}
+.jct .tk-primary {background: var(--accent); color: #141711; font-weight: 600; border-radius: 8px}
+.jct .tk-primary:hover:enabled {color: #101213; background: color-mix(in srgb, var(--accent), #fff 20%)}
+.jct .tk-warning {color: #f4c888}
+.jct .tk-empty {
+  grid-column: 1/-1; height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; text-align: center; font-size: 13px; padding: 28px;
+}
+.jct .tk-empty svg {width: 30px; height: 30px; stroke-width: 1.5}
+.jct .tk-spin {animation: tk-spin .8s linear infinite}
+@keyframes tk-spin {to {transform: rotate(360deg)}}
+
+/* 页面和报告操作 */
+.jct .tk-header {flex: none; padding: 0 var(--tk-padding); border-bottom: 1px solid var(--line); height: 60px; gap: 8px}
+.jct .tk-tabs {height: 100%; gap: 20px}
+.jct .tk-tabs button {padding: 0 4px; height: 100%; color: var(--muted); font-size: 14px; position: relative; border-radius: 0}
+.jct .tk-tabs button[aria-pressed=true] {color: white; font-weight: 600}
+.jct .tk-tabs button[aria-pressed=true] svg {color: var(--accent)}
+.jct .tk-tabs button[aria-pressed=true]::after {content:''; position: absolute; inset: auto 0 0; background: var(--accent); height: 2px}
+.jct .tk-status {font-size: 12px; color: var(--muted); margin-left: 15px; padding-left: 18px; border-left: 1px solid var(--tk-border)}
+.jct .tk-status svg,.jct .tk-follow[aria-pressed=true] {color: var(--accent)}
+.jct .tk-follow {font-size: 12px}
+.jct .tk-history {height: 34px; gap: 6px; padding: 0 10px; border: 1px solid var(--tk-border); border-radius: 7px; color: var(--tk-text); width: clamp(170px,17vw,290px)}
+.jct .tk-history select {width: 100%; text-overflow: ellipsis; font-size: 12px}
+.jct .tk-error {flex: none; padding: 6px var(--tk-padding); color: #ffcf94; background: #2e271d}
+.jct .tk-work {display: grid; grid-template-columns: clamp(280px,22vw,368px) minmax(0,1fr); flex: 1; min-height: 0; overflow: hidden}
+.jct .tk-side {background: #161719; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0}
+.jct .tk-side fieldset {
+  flex: 1; overflow-y: auto; padding: var(--tk-padding); min-width: 0; min-height: 0; margin: 0;
+  border: none; display: flex; flex-direction: column; gap: 13px;
+}
+.jct .tk-side fieldset > * {flex: none}
+.jct .tk-side fieldset > h3 {font-size: 13px; margin-bottom: -5px}
+.jct .tk-side fieldset > h3:first-child {font-size: 14px}
+.jct .tk-side .tk-rule {height: 1px; background: var(--line)}
+.jct .tk-fields {display: grid; grid-template-columns: 1fr 1fr; gap: 10px}
+.jct .tk-field {font-size: 12px; color: var(--tk-text); display: flex; flex-direction: column; gap: 6px; min-width: 0}
+.jct .tk-field :is(input,select) {width: 100%; height: 36px; border: 1px solid var(--tk-border); border-radius: 7px; background: var(--tk-field); color: var(--text); font-size: 13px; padding: 0 9px}
+.jct .tk-field input:invalid {border-color: #e69868}
+.jct .tk-reference {display: flex; align-items: center; border: 1px solid var(--tk-border); background: var(--tk-field); border-radius: 8px; padding-right: 5px}
+.jct .tk-reference button:first-child {min-width: 0; flex: 1; padding: 7px; gap: 10px; min-height: 48px}
+.jct .tk-reference button:only-child {justify-content: center}
+.jct .tk-reference img {width: 58px; height: 40px; object-fit: cover; border-radius: 5px}
+.jct .tk-reference span,.jct .tk-asset b,.jct .tk-groups b,.jct .tk-screen .tk-row > span,.jct .tk-inserts span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.jct .tk-tray {display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px}
+.jct .tk-tray > :only-child {grid-column: 1/-1; min-height: 50px}
+.jct .tk-tray > :not(:only-child) {aspect-ratio: 1.23}
+.jct .tk-tray > button {border: 1px dashed #484a50; background: #1e2023; justify-content: center}
+.jct .tk-tray > span {min-width: 0; position: relative}
+.jct .tk-tray span button:first-child,.jct .tk-tray img {width: 100%; height: 100%; object-fit: cover; border-radius: 5px}
+.jct .tk-tray span button[aria-pressed=true] {outline: 1px solid var(--accent); outline-offset: 1px}
+.jct .tk-tray span button:last-child {position: absolute; top: 2px; right: 2px; padding: 2px; background: #000a; border-radius: 50%; color: white}
+.jct .tk-tray span svg {width: 12px; height: 12px}
+.jct .tk-submit {flex: none; display: flex; flex-direction: column; gap: 9px; border-top: 1px solid var(--line); padding: 14px var(--tk-padding)}
+.jct .tk-submit .tk-primary {height: 42px; font-size: 14px}
+.jct .tk-submit small {text-align: center; font-size: 12px; color: var(--muted); overflow-wrap: anywhere}
+.jct .tk-groups {max-height: 17vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px}
+.jct .tk-groups button {width: 100%; flex: none; height: 35px; padding: 0 9px; text-align: left}
+.jct .tk-groups button[aria-pressed=true] {background: #ffffff0c; color: white}
+.jct .tk-groups small {margin-left: auto; font-size: 12px; color: var(--muted)}
+.jct .tk-ops {gap: 4px; margin-top: -7px}
+.jct em {font: 12px var(--tk-mono); color: var(--muted)}
+
+/* 素材挑选 */
+.jct .tk-library {min-height: 0; display: flex; flex-direction: column; padding: 20px var(--tk-padding); gap: 16px}
+.jct .tk-search {padding: 0 11px; gap: 7px; background: var(--panel); height: 35px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted)}
+.jct .tk-search input {width: clamp(140px,15vw,260px); color: white}
+.jct .tk-search input:focus-visible {outline: 0}
+.jct .tk-search:focus-within {border-color: var(--accent)}
+.jct .tk-filter {gap: 4px; min-height: 28px}
+.jct .tk-filter button {font-size: 12px; padding: 5px 13px; color: var(--muted)}
+.jct .tk-filter button[aria-pressed=true] {background: #28292d; color: white}
+.jct .tk-filter button + span {margin-left: 11px}
+.jct .tk-grid {
+  display: grid; grid-template-columns: repeat(auto-fill,minmax(clamp(155px,12.8vw,235px),1fr)); gap: 18px 13px;
+  overflow-y: auto; min-height: 0; align-content: start; padding: 2px;
+}
+.jct .tk-asset {min-width: 0; flex-direction: column; align-items: stretch; overflow: hidden; padding-bottom: 4px}
+.jct .tk-asset > div {position: relative; width: 100%; aspect-ratio: 16/10; border-radius: 7px; overflow: hidden; background: var(--panel)}
+.jct .tk-asset img {height: 100%; width: 100%; object-fit: cover}
+.jct .tk-asset > div::after {content: ''; position: absolute; inset: 0; border: 1px solid #ffffff11; border-radius: inherit}
+.jct .tk-asset[aria-pressed=true] > div::after {border: 2px solid var(--accent)}
+.jct .tk-asset i {position: absolute; left: 9px; top: 9px; color: #101113; background: var(--accent); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center}
+.jct .tk-asset small {position: absolute; bottom: 7px; right: 7px; font-size: 11px; color: white; background: #090a0bc9; border-radius: 4px; padding: 2px 6px}
+.jct .tk-asset > span {display: flex; align-items: center; gap: 6px; padding-inline: 2px}
+.jct .tk-asset span svg {width: 14px; color: var(--muted)}
+.jct .tk-asset b {font-weight: 500}
+.jct .tk-asset[aria-pressed=true] > span {color: var(--accent)}
+.jct .tk-batches,.jct .tk-shots {min-height: 0; overflow-y: auto; flex: 1}
+.jct .tk-plan-title {padding: var(--tk-padding); border-bottom: 1px solid var(--line)}
+.jct .tk-plan-title p {margin-top: 5px}
+.jct .tk-shots {padding: 9px}
+.jct :is(.tk-shots button,.tk-ranked,.tk-batches button) {display: flex; width: 100%; text-align: left; padding: 9px; gap: 10px; border: 1px solid transparent}
+.jct :is(.tk-shots button,.tk-ranked,.tk-batches button)[aria-pressed=true] {background: color-mix(in srgb, var(--accent) 7%, transparent); color: white; border-color: color-mix(in srgb,var(--accent) 18%,transparent)}
+.jct :is(.tk-shots,.tk-ranked,.tk-batches) img {object-fit: cover; width: 55px; height: 39px; border-radius: 5px; background: var(--soft)}
+.jct :is(.tk-shots,.tk-ranked,.tk-batches) span {min-width: 0; flex: 1; display: grid; gap: 3px}
+.jct :is(.tk-shots,.tk-ranked,.tk-batches) :is(b,small) {overflow: hidden; text-overflow: ellipsis; font-weight: 500}
+.jct :is(.tk-shots,.tk-ranked,.tk-batches) small {font-size: 12px; color: var(--muted)}
+.jct :is(.tk-shots,.tk-ranked,.tk-batches) svg {color: var(--accent)}
+.jct :is(.tk-shots,.tk-ranked) strong {font: 600 14px var(--tk-mono)}
+.jct :is(.tk-shots button,.tk-ranked)[aria-pressed=true] strong {color: var(--accent)}
+
+/* 原片和取样区域 */
+.jct :is(.tk-eval,.tk-stage) {min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) clamp(240px,34vh,380px)}
+.jct .tk-stage {grid-template-rows: minmax(0,1fr) auto}
+.jct .tk-stage > .tk-row {padding: 12px var(--tk-padding)}
+.jct .tk-screens {min-width: 0; min-height: 0; padding: 0 var(--tk-padding) 14px; display: flex; gap: 12px}
+.jct .tk-screen {flex: 1; min-width: 0; display: flex; flex-direction: column}
+.jct .tk-screen > .tk-row {height: 46px; flex: none; gap: 7px}
+.jct .tk-screen .tk-row strong {white-space: nowrap; font-size: 12px}
+.jct .tk-screen .tk-row > span {max-width: 65%}
+.jct .tk-crop {font-size: 12px; padding: 5px; gap: 5px; flex: none}
+.jct .tk-crop svg {width: 14px; height: 14px}
+.jct .tk-crop[aria-pressed=true] {color: var(--accent)}
+.jct .tk-matte {container-type: size; background: #050506; flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 7px; overflow: hidden; position: relative}
+.jct .tk-matte > svg {width: 34px; height: 34px; color: var(--muted)}
+.jct .tk-matte > small {position: absolute; color: white; background: #111218db; padding: 4px 8px; border-radius: 5px; bottom: 8px; pointer-events: none}
+.jct .tk-picture {position: relative; max-height: 100%; overflow: hidden}
+.jct .tk-picture :is(img,video) {position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain}
+.jct .tk-draw {position: absolute; inset: 0; cursor: crosshair; touch-action: none}
+.jct .tk-rect {position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 200vmax #0006; pointer-events: none}
+.jct .tk-bottom {display: grid; grid-template-columns: minmax(275px,42%) minmax(0,1fr); min-height: 0; border-top: 1px solid var(--line); background: #151618}
+.jct .tk-bottom > section {padding: 0 var(--tk-padding) 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain}
+.jct .tk-bottom .tk-ranking {border-right: 1px solid var(--line); padding-inline: 10px}
+.jct .tk-ranking h3 {padding-inline: 8px}
+.jct .tk-ranking h3 b {overflow: hidden; text-overflow: ellipsis; white-space: nowrap}
+.jct .tk-bottom h3 {position: sticky; top: 0; z-index: 2; background: #151618; min-height: 45px; padding-block: 10px}
+.jct .tk-details p {margin: 4px 0}
+.jct .tk-decide {position: sticky; bottom: -12px; background: #151618; padding: 9px 0; box-shadow: 0 -4px 8px #151618}
+.jct .tk-near {max-width: 100%; display: block; overflow: hidden; text-overflow: ellipsis; text-align: left; color: #f4ce97; margin: 4px 0; padding: 2px}
+.jct .tk-metrics {display: grid; grid-template-columns: 1fr 1fr; gap: 7px 20px; margin: 3px 0 11px}
+.jct .tk-metrics > div {display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--tk-text)}
+.jct .tk-metrics span {min-width: 48px}
+.jct .tk-metrics i {display: block; height: 4px; border-radius: 4px}
+.jct .tk-metrics div > i {flex: 1; background: #34363c}
+.jct .tk-metrics i > i {background: var(--accent)}
+.jct .tk-metrics [data-delta=true] i > i {background: #9cb6db}
+.jct .tk-metrics b {width: 43px; text-align: right; font: 12px var(--tk-mono)}
+.jct .tk-samples {display: flex; gap: 6px; height: 46px; margin-bottom: 12px}
+.jct .tk-samples button {
+  flex: 1; justify-content: center; align-items: flex-end; position: relative;
+  padding-bottom: 20px; border-radius: 3px; color: var(--muted); font: 11px var(--tk-mono);
+}
+.jct .tk-samples i {width: 100%; background: var(--accent); opacity: .62; border-radius: 3px}
+.jct .tk-samples span {position: absolute; bottom: 0}
+.jct .tk-samples [data-low=true] i {background: #f1a75d}
+.jct .tk-samples [aria-pressed=true] {color: white; background: #ffffff0b}
+.jct .tk-samples [aria-pressed=true] i {opacity: 1}
+
+.jct .tk-dialog {width: 500px; padding: 22px; background: #1a1b1e; color: var(--text); border: 1px solid var(--tk-border); border-radius: 14px; box-shadow: 0 24px 90px #000a}
+.jct .tk-dialog::backdrop {background: #060708bc}
+.jct .tk-dialog p {margin-top: 10px; font-size: 13px}
+.jct .tk-inserts {max-height: 42vh; overflow-y: auto; margin: 14px 0 18px}
+.jct .tk-inserts > div {display: flex; align-items: center; gap: 11px; padding: 9px 0; border-bottom: 1px solid var(--line)}
+.jct .tk-inserts b {flex: none; margin-left: auto; font-size: 12px; color: var(--accent)}
+.jct .tk-inserts small {font-size: 12px; flex: none; color: var(--muted)}
+@media (max-height: 790px) {
+  .jct .tk-header {height: 50px}
+  .jct .tk-side fieldset {gap: 9px; padding-block: 12px}
+  .jct .tk-submit {padding-block: 10px; gap: 6px}
+  .jct .tk-submit .tk-primary {height: 38px}
+  .jct .tk-field {gap: 4px}
+  .jct .tk-field :is(input,select) {height: 32px}
+  .jct .tk-bottom h3 {min-height: 40px; padding-block: 8px}
+  .jct .tk-screen > .tk-row {height: 40px}
+  .jct .tk-metrics {margin-bottom: 6px; gap: 5px 16px}
+}

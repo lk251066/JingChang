@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 from pydantic import BaseModel,Field,ConfigDict,field_validator
 from . import store as s, jobs, logbook as log, media, auth, archive, budget, animatic, batches, quality, continuity, mixing
+from . import directing, vision, selection, routing
 
 PORT=int(os.getenv("JINGCHANG_PORT","8741"))
 DIST=s.BASE/'web'/'dist'
@@ -18,6 +19,9 @@ async def lifespan(_):
     s.init()
     log.init()
     batches.init()
+    directing.init()
+    vision.init()
+    selection.init()
     jobs.startup()
     yield
 
@@ -26,6 +30,10 @@ app.include_router(batches.router)
 app.include_router(quality.router)
 app.include_router(continuity.router)
 app.include_router(mixing.router)
+app.include_router(directing.router)
+app.include_router(vision.router)
+app.include_router(selection.router)
+app.include_router(routing.router)
 
 
 @app.middleware("http")

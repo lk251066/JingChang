@@ -1,0 +1,291 @@
+.jc-director,.jcd-modal {
+  --d-surface: #17181b;
+  --d-divider: #2b2d31;
+  --d-soft: #a6a8b0;
+  --d-inset: clamp(16px,1.5vw,27px);
+  --d-pad: clamp(23px,2.2vw,42px);
+  --d-mono: "SFMono-Regular",Consolas,monospace;
+  color: #f5f5f6;
+  font-size: 14px;
+  line-height: 1.5;
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+}
+.jc-director {
+  --d-top: 64px;
+  --d-end: 80px;
+  background: #101113;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  display: grid;
+  grid-template: minmax(0,1fr) / clamp(320px,26vw,423px) minmax(0,1fr);
+}
+:is(.jc-director,.jcd-modal) :is(h1,h2,p,dl,dt,dd) { margin: 0; overflow-wrap: anywhere }
+:is(.jc-director,.jcd-modal) h1 { font-size: clamp(21px,1.7vw,28px); line-height: 1.35; font-weight: 620 }
+:is(.jc-director,.jcd-modal) h2 { font-size: 20px; line-height: 1.5; font-weight: 600 }
+:is(.jc-director,.jcd-modal) p { line-height: 1.75; white-space: pre-wrap }
+:is(.jc-director,.jcd-modal) small { color: var(--d-soft); font-size: 12px; font-weight: 400 }
+:is(.jc-director,.jcd-modal) svg:not(.jcd-harbor) { width: 16px; height: 16px; flex: none }
+:is(.jc-director,.jcd-modal) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+  min-height: 33px;
+  gap: 7px;
+  flex: none;
+  color: #c6c8cf;
+  white-space: nowrap;
+  font-size: 13px;
+  border-radius: 7px;
+}
+:is(.jc-director,.jcd-modal) button:enabled:hover { color: #fff; background: #ffffff0e }
+:is(.jc-director,.jcd-modal) button:disabled { cursor: default }
+:is(.jc-director,.jcd-modal) button.jcd-outline { border: 1px solid #ffffff24; color: #e2e3ea; background: #ffffff03; padding-inline: 12px }
+:is(.jc-director,.jcd-modal) button.jcd-action { height: 38px; background: var(--accent); color: #14160e; font-weight: 650; padding-inline: 17px }
+:is(.jc-director,.jcd-modal) button.jcd-action:enabled:hover { background: #e3ff9a; color: #111409 }
+:is(.jc-director,.jcd-modal) :is(input:not([type=checkbox]),select,textarea) {
+  color: var(--text);
+  background: #101113;
+  border: 1px solid #303237;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.7;
+  padding: 8px 11px;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  box-shadow: none;
+  caret-color: var(--accent);
+}
+:is(.jc-director,.jcd-modal) :is(input:not([type=checkbox]),select,textarea):focus { outline: none; border-color: #b4d65f }
+:is(.jc-director,.jcd-modal) select { cursor: pointer; padding-right: 24px; text-overflow: ellipsis }
+.jc-director :is(.jcd-inputs,.jcd-work,.jcd-sequence,.jcd-detail) {
+  display: flex; flex-direction: column;
+  min-width: 0; min-height: 0; overflow: hidden;
+}
+.jc-director .jcd-inputs { background: #161719; border-right: 1px solid var(--d-divider) }
+.jc-director :is(.jcd-topline,.jcd-tools,.jcd-method,.jcd-model,.jcd-length,.jcd-length label,.jcd-footer,.jcd-review-row,.jcd-credit,.jcd-caption,.jcd-abstract,.jcd-title-row,.jcd-sample-label,.jcd-sample-end),
+.jcd-modal :is(.jcd-end,.jcd-import-bar,.jcd-history-head,.jcd-check,.jcd-roles,.jcd-tags) { display: flex; align-items: center; gap: 9px; min-width: 0 }
+.jc-director :is(.jcd-topline,.jcd-tools) { flex: none; height: var(--d-top) }
+.jc-director .jcd-topline { padding: 0 var(--d-inset); font-size: 16px }
+.jc-director .jcd-topline button { margin-left: auto; margin-right: -8px; color: var(--d-soft) }
+.jc-director .jcd-topline > svg { color: var(--d-soft); height: 18px; width: 18px }
+.jc-director .jcd-input-scroll {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  gap: clamp(14px,1.8vh,21px);
+  padding: 0 var(--d-inset) 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.jc-director .jcd-method { flex: none; gap: 2px; border: 1px solid #25262b; padding: 3px; border-radius: 10px; background: #0f1012 }
+.jc-director .jcd-method button { height: 34px; flex: 1; border-radius: 6px; padding: 4px 2px; color: var(--d-soft); gap: 5px }
+.jc-director .jcd-method button svg { width: 15px; height: 15px }
+.jc-director .jcd-method button[aria-pressed=true] { background: #2a2c30; color: #fff; box-shadow: 0 1px 5px #0003 }
+.jc-director .jcd-method button[aria-pressed=true] svg { color: var(--accent) }
+.jc-director .jcd-intro { color: var(--d-soft); font-size: 12px; margin-top: -5px; line-height: 1.65 }
+.jc-director .jcd-model { flex: none; margin-top: -4px }
+.jc-director .jcd-model select { height: 35px; padding-block: 3px }
+.jc-director .jcd-contract { align-self: flex-start }
+.jc-director .jcd-input-scroll > label { display: flex; flex-direction: column; flex: none; gap: 7px; color: #dedfe4; font-size: 13px; font-weight: 500 }
+.jc-director .jcd-input-scroll > label > span { display: flex; justify-content: space-between; align-items: center }
+.jc-director .jcd-input-scroll textarea { resize: none; font-weight: 400; font-size: 14px; padding: 9px 11px }
+.jc-director .jcd-input-scroll .jcd-script { flex: 1 0 159px }
+.jc-director .jcd-script textarea { flex: 1; line-height: 1.85; padding: 13px; font-size: 15px }
+.jc-director .jcd-length { flex: none; gap: 4px }
+.jc-director .jcd-length label { color: #d5d7df; font-size: 13px; margin-right: auto; white-space: nowrap }
+.jc-director .jcd-length input:not([type=checkbox]) { width: 72px; padding: 4px 7px; height: 34px }
+.jc-director .jcd-length button { font: 13px var(--d-mono); padding-inline: 7px; min-height: 29px }
+.jc-director .jcd-length button[aria-pressed=true] { color: var(--accent); background: #d3fa6912 }
+.jc-director .jcd-submit,.jc-director .jcd-footer { flex: none; min-height: var(--d-end); border-top: 1px solid var(--d-divider) }
+.jc-director .jcd-submit { display: flex; justify-content: center; flex-direction: column; gap: 8px; padding: 11px var(--d-inset) }
+.jc-director .jcd-submit button { height: 41px; font-size: 14px }
+.jc-director .jcd-tools { gap: 6px; padding: 0 var(--d-pad); border-bottom: 1px solid var(--d-divider) }
+.jc-director .jcd-credit { margin-right: auto; font-size: 12px; color: var(--d-soft); white-space: nowrap }
+.jc-director .jcd-credit > span { color: #d9dbe1; font-size: 13px; overflow: hidden; text-overflow: ellipsis }
+.jc-director .jcd-credit svg { color: var(--accent) }
+.jc-director .jcd-credit i { width: 3px; height: 3px; background: #686a73; border-radius: 50%; flex: none }
+.jc-director .jcd-tools button:last-child { margin-left: 7px }
+.jc-director .jcd-tools button.jcd-recent { color: var(--accent) }
+.jc-director .jcd-overview { padding: clamp(16px,2.6vh,30px) var(--d-pad) 15px }
+.jc-director .jcd-title-row { gap: 14px }
+.jc-director .jcd-plan-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.jc-director .jcd-title-row span { display: flex; align-items: center; gap: 6px; color: #b9bac4; font-size: 13px; white-space: nowrap }
+.jc-director .jcd-revise { margin-left: auto; margin-right: -7px }
+.jc-director .jcd-abstract { margin-top: 5px; gap: 12px }
+.jc-director .jcd-summary { flex: 1; min-width: 0; white-space: nowrap; text-overflow: ellipsis; color: #b6b9c4; overflow: hidden; line-height: 1.7 }
+.jc-director .jcd-abstract button { min-height: 25px; padding-block: 3px; font-size: 12px; color: var(--d-soft); margin-right: -7px }
+.jc-director .jcd-abstract button svg:first-child:not(:last-child) { color: #ebbd80 }
+.jc-director .jcd-rhythm { display: flex; gap: 4px; padding-top: 9px }
+.jc-director .jcd-rhythm button { flex: 1 1 0; padding: 0; min-height: 18px; min-width: 3px; background: none }
+.jc-director .jcd-rhythm button i { width: 100%; height: 6px; border-radius: 2px; background: #444852; transition: background .15s }
+.jc-director .jcd-rhythm button:hover i { background: #838793 }
+.jc-director .jcd-rhythm button[aria-pressed=true] i { background: var(--accent) }
+.jc-director .jcd-panes { display: grid; grid-template-columns: clamp(228px,30%,335px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); flex: 1; min-height: 0; border-top: 1px solid var(--d-divider) }
+.jc-director .jcd-sequence { border-right: 1px solid var(--d-divider); background: #141518 }
+.jc-director .jcd-caption { color: #c3c5cc; height: 48px; flex: none; font-size: 13px; padding: 0 var(--d-pad) }
+.jc-director .jcd-caption > svg { color: var(--d-soft) }
+.jc-director .jcd-sequence .jcd-caption { padding-inline: var(--d-inset) }
+.jc-director .jcd-caption small { margin-left: auto; font: 12px var(--d-mono) }
+.jc-director .jcd-caption code { font: 13px var(--d-mono); color: var(--d-soft); margin: 0 auto 0 6px }
+.jc-director .jcd-caption button { min-height: 29px; padding-inline: 7px; border: 1px solid #ffffff16 }
+.jc-director .jcd-scroller { overflow-y: auto; min-height: 0; padding: 0 10px 14px }
+.jc-director .jcd-shot {
+  display: grid; grid-template-columns: 32px minmax(0,1fr) auto;
+  width: 100%; border-radius: 9px; padding: 13px 10px; gap: 10px;
+  text-align: left; border: 1px solid transparent; margin: 0 0 4px;
+}
+.jc-director .jcd-shot[aria-current=true] { background: #d3fa6910; border-color: #d3fa6940 }
+.jc-director .jcd-shot :is(strong,img) { width: 32px; height: 36px; border-radius: 5px; object-fit: cover }
+.jc-director .jcd-shot strong { background: #222429; color: #b4b7c3; font: 13px var(--d-mono); place-items: center; display: grid }
+.jc-director .jcd-shot[aria-current=true] strong { color: var(--accent); background: #d3fa6918 }
+.jc-director .jcd-shot span { display: grid; gap: 5px; min-width: 0 }
+.jc-director .jcd-shot span :is(b,small) { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.jc-director .jcd-shot b { font-weight: 500; font-size: 14px; color: var(--text) }
+.jc-director .jcd-shot > small { display: flex; align-items: center; gap: 3px; font: 12px var(--d-mono) }
+.jc-director .jcd-shot > small svg { width: 13px; color: var(--accent) }
+.jc-director .jcd-reading { min-height: 0; flex: 1; overflow-y: auto; padding: 6px var(--d-pad) 22px }
+.jc-director .jcd-kinds { display: flex; flex-wrap: wrap; gap: 7px; margin: 11px 0 17px }
+.jc-director .jcd-kinds span { padding: 4px 9px; font-size: 12px; color: #cacdd6; background: #222428; border-radius: 5px; overflow-wrap: anywhere }
+.jc-director .jcd-reading dl { display: grid; grid-template-columns: 42px minmax(0,1fr); gap: 9px; color: #d6d9e1; line-height: 1.8; font-size: 14px; white-space: pre-wrap }
+.jc-director .jcd-frames { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px }
+.jc-director .jcd-frames a { position: relative; width: min(100%, 190px); aspect-ratio: 16/9; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: #08090a }
+.jc-director .jcd-frames a:only-child { width: min(100%, 400px) }
+.jc-director .jcd-frames a:hover { border-color: var(--accent) }
+.jc-director .jcd-frames img { width: 100%; height: 100%; object-fit: contain }
+.jc-director .jcd-frames span { position: absolute; top: 6px; left: 6px; background: #050609bd; border-radius: 4px; font-size: 12px; color: white; padding: 3px 7px }
+.jc-director .jcd-shot:has(img) { grid-template-columns: 55px minmax(0,1fr) auto }
+.jc-director .jcd-shot img { width: 55px }
+.jc-director .jcd-reading dt { color: var(--d-soft); font-size: 13px; line-height: 1.95 }
+.jc-director .jcd-prompt { background: #191b1e; border: 1px solid #ffffff10; padding: 10px 16px 15px; margin-top: 19px; border-radius: 10px }
+.jc-director .jcd-prompt strong { display: flex; align-items: center; justify-content: space-between; color: #b5b7c1; font-size: 13px; font-weight: 500 }
+.jc-director .jcd-prompt button { font-size: 12px; margin-right: -6px; padding-block: 2px; min-height: 29px }
+.jc-director .jcd-prompt p { margin-top: 4px; line-height: 1.9; font-size: 15px }
+.jc-director .jcd-review-row { padding: 10px var(--d-pad) 14px; flex: none; border-top: 1px solid #ffffff0f }
+.jc-director .jcd-review-row button:last-child { margin-left: auto }
+.jc-director .jcd-review-row button[aria-pressed=true],.jc-director .jcd-applied { color: var(--accent) }
+.jc-director .jcd-thumbs { display: flex; overflow: hidden; gap: 4px; color: #ffaf94 }
+.jc-director .jcd-thumbs img { border-radius: 5px; width: 29px; height: 29px; object-fit: cover }
+.jc-director .jcd-footer { padding: 8px var(--d-pad); background: #151619; gap: 12px }
+.jc-director .jcd-footer span { display: flex; align-items: center; gap: 7px; margin-right: auto; font-size: 13px }
+.jc-director .jcd-footer button.jcd-bad { color: #ffb49f }
+.jc-director .jcd-sample,.jc-director .jcd-loading {
+  min-height: 0; flex: 1; overflow: auto;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: clamp(16px,4vh,48px) clamp(26px,4vw,75px);
+}
+.jc-director .jcd-sample > div { width: min(100%,1020px); margin: auto; padding-bottom: 3vh }
+.jc-director .jcd-sample-label { font-size: 13px; color: var(--d-soft); margin-bottom: 14px }
+.jc-director .jcd-sample-label svg { color: var(--accent) }
+.jc-director .jcd-sample h1 { font-size: clamp(24px,2.1vw,36px) }
+.jc-director .jcd-sample p { margin-top: 9px; color: #afb1ba }
+.jc-director .jcd-strip { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(10px,1.1vw,24px); margin: 28px 0 26px }
+.jc-director .jcd-harbor { display: block; width: 100%; height: auto; border-radius: 9px; aspect-ratio: 30/17 }
+.jc-director .jcd-strip > div > div { display: flex; align-items: center; gap: 10px; padding: 12px 1px }
+.jc-director .jcd-strip > div > div small { color: #9395a2; font: 13px var(--d-mono) }
+.jc-director .jcd-strip > div > div span { margin-left: auto; font-size: 12px; color: var(--d-soft) }
+.jc-director .jcd-sample-end button { min-height: 37px; padding-inline: 13px }
+.jc-director .jcd-sample-end button:first-child svg { color: var(--accent) }
+.jcd-spin { animation: jcd-loading 1s linear infinite }
+@keyframes jcd-loading { to { transform: rotate(360deg) } }
+.jc-director .jcd-alert,.jc-director .jcd-problem,.jcd-modal .jcd-problem {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 8px;
+  color: #ffc09f;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  max-height: 92px;
+  overflow-y: auto;
+}
+.jc-director .jcd-alert { padding: 10px var(--d-pad); background: #f1b67b0d; border-bottom: 1px solid #e1b69222 }
+.jc-director .jcd-alert svg,.jc-director .jcd-problem svg,.jcd-modal .jcd-problem svg { margin-top: 3px }
+.jc-director .jcd-alert button { margin-left: auto; color: inherit; padding: 1px 7px; min-height: 23px }
+.jc-director .jcd-alert button svg { margin: 0 }
+.jcd-modal,.jcd-modal .jcd-import { min-width: 0; display: flex; flex-direction: column; gap: 17px }
+.jcd-modal p { color: #c4c7d0 }
+.jcd-modal p b { color: var(--text) }
+.jcd-modal .jcd-block { padding: 14px 17px; background: #111214; border-radius: 10px; overflow-wrap: anywhere }
+.jcd-modal .jcd-block p { margin: 7px 0 0; max-height: 26vh; overflow-y: auto; padding-right: 4px }
+.jcd-modal .jcd-end { justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 4px }
+.jcd-modal .jcd-end small { flex: 1; line-height: 1.7; margin-right: auto; min-width: 160px }
+.jcd-modal .jcd-end button { height: 37px }
+.jcd-modal .jcd-history-head > strong,.jcd-modal .jcd-import-bar > strong { margin-right: auto }
+.jcd-modal .jcd-history { display: grid; overflow: auto; grid-auto-rows: max-content; max-height: 57vh; gap: 4px; overscroll-behavior: contain }
+.jcd-modal .jcd-history button {
+  display: grid; text-align: left; grid-template-columns: minmax(0,1fr) 104px 72px 18px;
+  padding: 15px; border: 1px solid transparent; border-bottom-color: var(--d-divider); border-radius: 8px; gap: 15px;
+}
+.jcd-modal .jcd-history button[aria-current=true] { border-color: #d3fa6940; background: #d3fa690d }
+.jcd-modal .jcd-history button span { display: grid; min-width: 0; gap: 6px }
+.jcd-modal .jcd-history button span :is(b,small) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.jcd-modal .jcd-history button b { color: #f1f2f7; font-size: 15px }
+.jcd-modal .jcd-history em { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-size: 12px }
+.jcd-modal .jcd-history > p { padding: 46px 0; text-align: center }
+.jcd-modal .jcd-import textarea.jcd-json { height: clamp(166px,30vh,338px); resize: vertical; font-family: var(--d-mono); white-space: pre-wrap; line-height: 1.7; padding: 13px }
+.jcd-modal .jcd-check { font-size: 13px; color: #caccd3 }
+.jcd-modal .jcd-check input { accent-color: var(--accent); cursor: pointer; width: 15px; height: 15px }
+.jcd-modal .jcd-edit-grid { display: grid; gap: 12px 16px; grid-template-columns: repeat(2,minmax(0,1fr)); max-height: 58vh; overflow-y: auto; padding-right: 9px }
+.jcd-modal .jcd-edit-grid label { display: grid; gap: 6px; color: #b6b8c1; font-size: 13px; min-width: 0 }
+.jcd-modal .jcd-edit-grid .jcd-span { grid-column: 1/-1 }
+.jcd-modal .jcd-edit-grid textarea { min-height: 0; resize: vertical }
+.jcd-modal .jcd-edit-grid input:not([type=checkbox]),.jcd-modal .jcd-edit-grid select { height: 38px; padding-block: 4px }
+.jcd-modal .jcd-roles button { padding-inline: 13px; border-radius: 8px; height: 35px }
+.jcd-modal .jcd-roles button[aria-pressed=true] { background: #d3fa6918; color: var(--accent) }
+.jcd-modal .jcd-roles label { margin-left: auto; position: relative; min-width: 120px; width: min(215px,28vw) }
+.jcd-modal .jcd-roles label input:not([type=checkbox]) { height: 35px; padding-left: 34px }
+.jcd-modal .jcd-roles label svg { position: absolute; left: 10px; top: 10px; color: var(--d-soft) }
+.jcd-modal .jcd-pictures { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 14px 11px; overflow-y: auto; max-height: 46vh; padding: 3px }
+.jcd-modal .jcd-pictures button { display: grid; position: relative; padding: 4px; border: 1px solid transparent; border-radius: 9px; text-align: left; white-space: normal; justify-content: stretch }
+.jcd-modal .jcd-pictures button[aria-pressed=true] { border-color: var(--accent); background: #d3fa690e }
+.jcd-modal .jcd-pictures img { width: 100%; aspect-ratio: 16/10; background: #101113; object-fit: contain; border-radius: 6px }
+.jcd-modal .jcd-pictures button span,.jcd-modal .jcd-tags span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; min-width: 0 }
+.jcd-modal .jcd-pictures i { display: grid; place-items: center; position: absolute; right: 9px; top: 9px; background: var(--accent); color: #181a0f; border-radius: 50%; width: 21px; height: 21px }
+.jcd-modal .jcd-pictures > p { grid-column: 1/-1; text-align: center; padding: 50px 0 }
+.jcd-modal .jcd-tags { flex-wrap: wrap; overflow-y: auto; max-height: 100px }
+.jcd-modal .jcd-tags button { padding: 5px 10px; font-size: 12px; color: #aeb1bb; background: #111214 }
+.jcd-modal .jcd-tags span { color: #e1e2e6; max-width: 148px }
+.jcd-modal .jcd-tags button svg { width: 13px }
+@media (max-height: 835px) {
+  .jc-director { --d-top: 54px; --d-end: 66px }
+  .jc-director .jcd-input-scroll { gap: 11px; padding-bottom: 14px }
+  .jc-director .jcd-input-scroll .jcd-script { flex-basis: 146px }
+  .jc-director .jcd-input-scroll label.jcd-style { gap: 4px }
+  .jc-director .jcd-input-scroll .jcd-style textarea { padding-block: 6px; height: 57px; line-height: 1.55 }
+  .jc-director .jcd-intro { line-height: 1.6 }
+  .jc-director .jcd-overview { padding-block: 13px 8px }
+  .jc-director .jcd-caption { height: 43px }
+  .jc-director .jcd-reading { padding-top: 1px }
+  .jc-director .jcd-kinds { margin: 8px 0 12px }
+  .jc-director .jcd-prompt { margin-top: 12px }
+  .jc-director .jcd-review-row { padding-block: 8px }
+}
+@media (max-width: 1260px) {
+  .jc-director { --d-inset: 16px; --d-pad: 21px }
+  .jc-director .jcd-tools,.jc-director .jcd-footer { gap: 5px }
+  .jc-director .jcd-panes { grid-template-columns: 220px minmax(0,1fr) }
+  .jc-director .jcd-shot { gap: 7px; padding: 11px 7px }
+  .jc-director .jcd-credit { gap: 5px }
+  .jc-director .jcd-model select { font-size: 13px }
+}
+@media (max-width: 1080px) {
+  .jc-director { --d-inset: 13px; --d-pad: 15px; grid-template-columns: 282px minmax(0,1fr) }
+  .jc-director .jcd-method button svg,.jc-director .jcd-credit i,.jc-director .jcd-footer > button:not(.jcd-action) svg { display: none }
+  .jc-director .jcd-credit { max-width: 108px; overflow: hidden; font-size: 0 }
+  .jc-director .jcd-length input:not([type=checkbox]) { width: 61px }
+  .jc-director .jcd-length button { padding-inline: 5px }
+  .jc-director .jcd-panes { grid-template-columns: 181px minmax(0,1fr) }
+  .jc-director .jcd-shot { grid-template-columns: 28px minmax(0,1fr) auto; gap: 6px; padding: 10px 4px }
+  .jc-director .jcd-shot :is(strong,img) { width: 28px }
+  .jc-director .jcd-kinds { gap: 4px }
+  .jc-director .jcd-caption { gap: 3px }
+  .jc-director .jcd-strip > div > div { gap: 6px }
+}

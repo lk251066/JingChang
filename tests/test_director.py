@@ -41,7 +41,7 @@ def batch(prices=(105, 98), provider="mxb_video", **changes):
             "codex_quota": len(prices) if provider == "codex_local" else 0, **changes}
 
 
-class DirectorTest(unittest.TestCase):
+class DirectorHarness(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.calls = []
@@ -86,6 +86,8 @@ class DirectorTest(unittest.TestCase):
     def body(self):
         return json.loads(self.calls[-1].content)
 
+
+class DirectorTest(DirectorHarness):
     def test_project_and_compact_listing(self):
         self.assertEqual(self.cli("projects", replies=[INIT])["total"], 1)
         self.assertEqual(self.cli("models", MODEL["id"], replies=[INIT]), MODEL)
@@ -332,7 +334,8 @@ class DirectorTest(unittest.TestCase):
         self.assertEqual((summary["total"], len(summary["batches"])), (2, 1))
         self.assertNotIn("items", summary["batches"][0])
         self.assertEqual(self.calls[0].url.path, P + "/batches")
-        self.assertEqual(self.cli("batch", ID, replies=[record]), record)
+        self.assertEqual(self.cli("batch", ID, replies=[record]),
+                         {**record, "web_url": director.BASE + "/?project=default&batch=" + ID})
         self.assertEqual([(r.method, r.url.path) for r in self.calls], [("GET", B)])
         self.cli("batch", "../bad", error=True)
 

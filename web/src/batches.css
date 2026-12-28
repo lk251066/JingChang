@@ -90,3 +90,64 @@
 .batch-verify label input{flex-shrink:0}
 .batch-verify .batch-ops{margin-top:8px;justify-content:flex-end}
 @media(max-width:1250px){.batch-grid{grid-template-columns:18px 29px 76px minmax(78px,1fr) 40px 61px 67px 26px;gap:7px;padding-inline:4px}.batch-main>header h1{font-size:19px}.batch-main h1 small{display:block;padding:5px 0 0}.batch-main>footer{gap:9px}}
+
+/* Candidate routing uses the batch activity, shot list and confirmation controls. */
+.batch-mode{background:none;border:none;border-bottom:1px solid var(--line);border-radius:0;padding:0;gap:14px}
+.batch-mode button{height:38px;border-radius:0;border-bottom:2px solid transparent}
+.batch-mode button[aria-pressed=true]{background:none;box-shadow:none;border-bottom-color:var(--accent);color:var(--accent)}
+.batch-config:has(.jc-route) .batch-options{min-height:220px;max-height:63%;overflow-y:auto;scrollbar-width:thin;gap:12px;flex-shrink:1}
+.jc-route{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.route-caption,.route-reorder,.route-reorder button,.route-pick,.route-mark,.route-alt span{display:flex;gap:5px;align-items:center}
+.route-caption{justify-content:space-between;font-size:13px;margin-top:4px}
+.route-caption button{color:var(--muted);font-size:12px}
+.route-caption button:hover{color:#fff}
+.route-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.route-stack details{background:#1d1f22;border:1px solid #303238;border-radius:9px}
+.route-stack summary{display:grid;grid-template-columns:20px minmax(0,1fr) 15px;gap:6px;padding:11px;align-items:center;cursor:pointer;font-size:13px}
+.route-stack summary::-webkit-details-marker{display:none}
+.route-stack summary b{font-size:11px;text-align:center;color:#b8bac3;border-radius:4px;background:#2b2e31;padding-block:4px}
+.route-stack details:first-child summary b{color:var(--accent);background:#d3fa6912}
+.route-stack summary strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;padding-bottom:3px}
+.route-stack summary svg{color:var(--muted)}
+.route-stack details[open] summary svg{transform:rotate(180deg)}
+.route-stack summary:hover,.route-reorder button:not(:disabled):hover{background:#ffffff07}
+.jc-route small,.route-pick small,.route-alt small,.route-alt span{font-size:12px;line-height:1.5;color:#a6a9b3}
+.route-detail{padding:0 12px 12px;display:grid;gap:9px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.route-reorder{justify-content:space-between}
+.route-reorder button{font-size:12px;padding:4px;border-radius:5px}
+.route-reorder svg,.route-mark svg{width:14px;height:14px}
+.jc-route .route-add{position:relative;display:block}
+.route-add svg{position:absolute;top:10px;left:10px;pointer-events:none}
+.jc-route .route-add select{width:100%;background:transparent;padding-left:30px;border-style:dashed}
+.jc-route .route-add option{background:#222428}
+.jc-route select{height:34px;min-width:0;font-size:13px}
+.route-cap input,.route-pick select{padding:0 10px;height:34px;border:1px solid #36383e;background:#1d1e22;border-radius:7px;color:var(--text);font-size:13px;min-width:0}
+.route-cap input{width:100%}
+.route-cap input:disabled{color:var(--muted)}
+.jc-route .route-unpriced{display:flex;align-items:center}
+.jc-route .route-warn,.batch-history small.batch-pending{color:#ffb093}
+.batch-history button:has(.batch-amount){grid-template-columns:minmax(0,1fr) auto}
+.batch-history .batch-amount{max-width:108px;white-space:normal;line-height:1.35;text-align:right}
+.batch-history .batch-pending{grid-column:1/-1;text-align:left!important}
+.route-pick{padding:0 12px 12px 48px;align-items:center;gap:14px;min-width:0}
+.route-pick select{font-size:12px;width:clamp(132px,15vw,202px);height:32px;flex-shrink:0;text-overflow:ellipsis}
+.route-pick strong{font-size:13px;color:#d0d4de;font-weight:500;margin-right:10px}
+.route-pick em{font-size:12px;color:#a0a3af;margin-left:5px;font-style:normal}
+.route-pick>div{line-height:1.55;overflow-wrap:anywhere}
+.route-mark{font-size:12px;color:var(--muted);white-space:nowrap}
+.route-alt{display:grid;gap:9px;overflow-wrap:anywhere}
+.route-alt:empty{display:none}
+.route-alt>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;font-size:12px}
+.route-alt>div strong{color:#c6c9d0;font-weight:500}
+.route-alt span svg{color:var(--accent)}
+.batch-cost{max-width:37%;line-height:1.45}
+.route-verify{display:grid;gap:10px;max-height:30vh;overflow-y:auto}
+.route-verify div{display:grid;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.route-verify small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+@media(max-height:760px){
+ .batch-config:has(.jc-route) .batch-options{max-height:58%;gap:10px}
+ .batch-main>header{padding-top:18px;padding-bottom:13px}
+ .batch-main>footer{padding-block:14px}
+ .routing-result .batch-grid{padding-block:10px}
+}
+@media(max-width:1180px){.route-pick{padding-left:27px}.batch-ops .minor{font-size:12px;gap:5px}}

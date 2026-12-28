@@ -6,7 +6,7 @@ import { Shelf, Finder } from './WorkspaceTools'
 import { ControlRoom } from './ControlRoom'
 import { Keyboard, Command, CircleHelp, PanelRightClose, PanelRightOpen, Ellipsis, MoreHorizontal, GalleryVerticalEnd, Waypoints, SquareStack, Images, MessagesSquare, BookMarked, ChevronLeft, Command as CommandIcon, SquarePlay, Monitor, FolderOpen, MonitorCheck, MessageSquareText, SlidersHorizontal } from 'lucide-react'
 import {api} from './sync'
-import {AudioLines,ListVideo} from 'lucide-react'
+import {AudioLines,ListVideo,Drama,GalleryThumbnails} from 'lucide-react'
 import {ProductionDesk,Welcome,saveProject} from './ProductionDesk'
 import type {Asset,FrameRole,Prompt} from './types'
 import {fmt,money,ready,stamp,fresh,statusLabel,providers,type Activity,type Init,type State,type Spec} from './model'
@@ -16,14 +16,16 @@ import {Detail,Flow} from './Feed'
 import {production,titleFor,newOutputs,assetLink,readPosition,taskId} from './production'
 import {ReferenceViewer} from './ProductionPanel'
 import {lazy,Suspense} from 'react'
+const Director=lazy(()=>import('./Director'))
+const Takes=lazy(()=>import('./Takes'))
 const Batches=lazy(()=>import('./Batches'))
 const Mixer=lazy(()=>import('./Mixer'))
 const Board=lazy(()=>import('./Board'))
 import Review from './Review'
 import Prompts from './Prompts'
 import Cut from './Cut'
-const tabs=[['制作现场',MonitorPlay],['生成工坊',WandSparkles],['分镜画布',GitFork],['提示词',BookOpen],['对比审片',ScanEye],['批量制片',ListVideo]] as const
-const rail=[['现场',0,MonitorPlay],['分镜',2,Waypoints],['提示词',3,BookOpen],['生成',1,WandSparkles],['批量',5,ListVideo],['审片',4,ArrowLeftRight]] as const
+const tabs=[['制作现场',MonitorPlay],['生成工坊',WandSparkles],['分镜画布',GitFork],['提示词',BookOpen],['对比审片',ScanEye],['批量制片',ListVideo],['AI 导演',Drama],['智能选片',GalleryThumbnails]] as const
+const rail=[['现场',0,MonitorPlay],['导演',6,Drama],['分镜',2,Waypoints],['提示词',3,BookOpen],['生成',1,WandSparkles],['批量',5,ListVideo],['选片',7,GalleryThumbnails],['审片',4,ArrowLeftRight]] as const
 
 function App(){
  const [init,I]=useState<Init>(),[state,setState]=useState<State>(),[online,O]=useState(true),[message,T]=useState(''),[pid,P]=useState(new URLSearchParams(location.search).get('project')||localStorage.getItem('jingchang.active')||'default')
@@ -38,7 +40,7 @@ function App(){
    if(activePid.current!==id){setState(undefined);P(id);activePid.current=id;rev.current=-1}
    localStorage.setItem('jingchang.active',id)
    const url=new URL(location.href)
-   if(url.searchParams.get('project')!==id){url.searchParams.delete('asset');url.searchParams.delete('t');url.searchParams.delete('task');url.searchParams.delete('batch')}
+   if(url.searchParams.get('project')!==id){url.searchParams.delete('asset');url.searchParams.delete('t');for(const key of ['task','batch','selection','vision','direction'])url.searchParams.delete(key)}
    url.searchParams.set('project',id)
    history.replaceState(null,'',url)
    await refresh(id)
@@ -71,7 +73,10 @@ function App(){
 function Workspace({init,state,refresh,load,online,toast}:{init:Init;state:State;refresh:()=>Promise<void>;load:(id?:string)=>Promise<void>;online:boolean;toast:(s:string)=>void}){
  const {project,events,assets,prompts,jobs}=state,pid=project.id,path='/p/'+pid,prefix='jingchang.'+pid+'.'
  const [linkedTask]=useState(()=>jobs.find(j=>j.id===new URLSearchParams(location.search).get('task')))
- const [tab,go]=useState(()=>new URLSearchParams(location.search).has('batch')?5:0),[dialog,show]=useState(linkedTask?'queue':''),[stage,setStage]=useState(''),[follow,setFollow]=useState(true)
+ const [tab,go]=useState(()=>{
+  const q=new URLSearchParams(location.search)
+  return q.has('direction')?6:q.has('vision')||q.has('selection')?7:q.has('batch')?5:0
+ }),[dialog,show]=useState(linkedTask?'queue':''),[stage,setStage]=useState(''),[follow,setFollow]=useState(true)
  const [name,setName]=useState(''),[note,N]=useState(''),[pickSlot,slot]=useState(0),[ev,view]=useState<Activity>()
  const [pendingResults,pendingSet]=useState<string[]>([])
  const [initialPos]=useState(()=>readPosition(pid,assets,location.search))
@@ -175,9 +180,11 @@ function Workspace({init,state,refresh,load,online,toast}:{init:Init;state:State
  },[dialog,ev,side,tab,menu])
  useEffect(()=>{document.title=project.name+' · '+tabs[tab][0]+' · 镜场'},[project.name,tab])
  useEffect(()=>{
-  if(tab===5)return
   const url=new URL(location.href)
-  if(url.searchParams.has('batch')){url.searchParams.delete('batch');history.replaceState(null,'',url)}
+  for(const [param,index] of Object.entries({batch:5,direction:6,vision:7,selection:7})){
+   if(tab!==index)url.searchParams.delete(param)
+  }
+  if(url.href!==location.href)history.replaceState(null,'',url)
  },[tab])
  useEffect(()=>{if(dialog||ev)document.querySelectorAll<HTMLVideoElement>('main video').forEach(v=>v.pause())},[dialog,ev])
  useEffect(()=>{if(!undo)return;const t=window.setTimeout(()=>undoSet(undefined),11000);return()=>window.clearTimeout(t)},[undo])
@@ -339,6 +346,8 @@ function Workspace({init,state,refresh,load,online,toast}:{init:Init;state:State
    </div>:tab===1?<Composer {...{init,state,spec,specs,toast,refresh,selected,monitor}} change={saveSpec} switchKind={kindSet} select={choose} settings={()=>show('settings')} upload={openUpload} openLibrary={showLibrary} choose={i=>{slot(i);show('frame')}} queue={()=>{void refresh();show('queue')}} library={()=>show('prompts')}/>
     :tab===2?<Suspense fallback={<div className="quiet">正在打开分镜…</div>}><Board {...shared} startImport={importScript} selected={selected} currentPrompt={spec.prompt}/></Suspense>
     :tab===3?<Prompts {...shared} currentPrompt={spec.prompt} onSave={async p=>{await api(path+'/prompts',p);await refresh()}} onDelete={async id=>{await api(path+'/prompts/'+encodeURIComponent(id),undefined,'DELETE');await refresh()}}/>
+    :tab===6?<Suspense fallback={<div className="quiet">正在打开导演提案…</div>}><Director {...{path,assets,toast}} version={state.version} board={()=>navigate(2)} batches={()=>navigate(5)}/></Suspense>
+    :tab===7?<Suspense fallback={<div className="quiet">正在打开智能选片…</div>}><Takes {...{path,assets,toast}} version={state.version} view={(id,t)=>{setStage('');inspect(1);sideSet(true);jumpTo(id,t??0)}} cut={()=>{void refresh();show('cut')}}/></Suspense>
     :tab===5?<Suspense fallback={<div className="quiet">正在打开批量制片…</div>}><Batches {...{init,state,queue,toast,refresh}} board={()=>navigate(2)} settings={()=>show('settings')} cut={()=>show('cut')} view={a=>{choose(a);navigate(0);setStage('');inspect(1);sideSet(true)}}/></Suspense>
     :<Review {...shared} selected={selected} capture={capture} startTime={compareFrom}/>}
   </main>

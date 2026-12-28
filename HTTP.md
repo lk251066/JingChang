@@ -9,6 +9,7 @@
 - 除文件上传和二进制响应外使用 JSON。POST 须有 `Content-Length`，普通请求体上限 4 MiB。上传、恢复使用 `multipart/form-data` 的 `file` 字段。请求体的顶层模型拒绝未声明字段。下表 `?` 表示可省略。
 - 时间戳为 Unix 秒，视频时间点和时长以秒计。`version` 是整个工作台的数据变更序号，`rev` 是单份文档的版本。素材、提示词和任务须按项目核对 ID。
 - 错误返回 `{"detail":"说明"}`。常见状态码有 400 业务校验失败、403 来源或请求头不符、409 版本冲突或同一操作正在进行、411 缺少有效长度、413 请求体过大、422 参数格式错误、429 任务并发达到上限、500 本机处理失败。写入超时先查原记录。
+- 服务端已保存的导演方案、视觉报告、选片报告和制片批次可以从网页直达。使用 `/?project={pid}&direction={draft_id}`、`/?project={pid}&vision={report_id}`、`/?project={pid}&selection={sid}` 或 `/?project={pid}&batch={bid}`。CLI 在这类记录上补充 `web_url`。未保存的计划没有直达链接。
 
 ## 工作台和项目
 
@@ -42,6 +43,21 @@
 | `cut` | 按顺序排列的 `{asset,start,end}` 数组。保存序列不导出视频 |
 | `review-{aid}` 或 `review-{aidA}-{aidB}` | 单片或双片审片标记数组，每项至少含 `{id,time,text}`。双片 ID 按字符串升序排列。详见[审片与剪辑](docs/edit-review.md) |
 
+## 导演方案
+
+| 请求 | 请求体与结果 |
+| --- | --- |
+| `GET P/directing` | 可传 `?limit=20&offset=0`，每页 1–100 条。返回 `{board_rev,total,plans}`。摘要含 `id,source,model,title,count,duration,created,applied_rev` |
+| `GET P/directing/models` | 仅在明确请求刷新时查询本机 Ollama，返回 `{models:string[]}` |
+| `POST P/directing` | `{source,brief,model?,plan?}`，保存并返回方案详情，不改画布。相同项目中内容和来源完全相同的方案复用已有 ID |
+| `GET P/directing/{draft_id}` | 返回摘要字段以及 `brief,plan,board_rev,warnings,timeline,assignments,card_ids`。时间线条目为 `{index,start,end}`，镜序从 1 开始。配图和卡片编号记录追加到画布时的状态 |
+| `POST P/directing/{draft_id}/apply` | `{board_rev,assignments?}`，向当前画布追加镜头，返回 `{id,board_rev,added,card_ids,already_applied}`。版本冲突返回 409，已应用的方案不会重复追加 |
+
+- `brief` 含剧本 `script`（1–12000 字）、整数秒 `duration`（1–180），可选 `goal` 和 `style` 各最多 1000 字。
+- `source=rules` 用离线规则。仅 `source=agent` 传入完整 `plan`。仅 `source=ollama` 传入已安装的 `model`，会将创作要求发送给本机 Ollama，需用户明确选用。
+- `plan` 为 `{title,summary,shots}`，含 1–32 镜。每镜为 `{title,scene,seconds,framing,movement,intent,prompt,dialogue?}`。单镜 1–60 整数秒，合计须与目标时长一致。
+- `assignments` 可在应用时指定首尾帧和参考图。每项为 `{index,first?,last?,references?}`，序号从 1 开始且不得重复。每镜最多 24 项 `{kind,assetId}`，类型为 `character`、`location`、`prop`，使用本项目图片。
+
 ## 素材和本机渲染
 
 素材返回 `{id,name,kind,category,width,height,duration,fps,source,created,focus,url,thumb}`。`kind` 为 `image` 或 `video`。以下操作不提交模型生成，渲染请求会等待本机处理完成。
@@ -65,6 +81,29 @@
 连续性检查的 `shots[]` 含 `id,order,title,scene,first,last,references`，镜序从 1 开始。`unavailable` 列出已引用但不可用的图片 ID。`issues[]` 含 `code,shotId,order,message,relatedIds`，可附 `kind,assetId,frame`。问题类型包括缺失参考图 `missing_reference`、不可用首尾帧 `missing_frame`、相邻帧引用不同 `frame_mismatch`、缺少衔接帧 `frame_gap` 和中间镜遗漏参考图 `reference_gap`。
 
 技术审片返回 `{asset,duration,fps,audio,cached,thresholds,summary,peak_dbfs,findings,total,truncated}`。按 `black`、`freeze`、`silence`、`clipping` 汇总 `{count,seconds}`。`findings` 最多返回前 500 处 `{kind,start,end}`，总数见 `total`，峰值不可用时 `peak_dbfs` 为 `null`。限 20 分钟、单帧 1200 万像素、估算 144000 帧。相同条件正在分析时返回 409，已并发两项时返回 429。缓存命中不重复记录。详见[技术审片](docs/quality.md)。
+
+## 视觉对比和选片
+
+两种分析都在本机执行，使用 `auto`、`baseline` 或 `dinov2` 引擎。外观相似度只供筛选参考，不能据此认定人物身份。保存报告不修改剪辑。
+
+| 请求 | 请求体与结果 |
+| --- | --- |
+| `GET P/vision` | 返回 `{engines,default,limits,modelError,reports}`，含最近 100 份报告摘要 |
+| `POST P/vision` | `{reference,candidates,engine?,samples?,threshold?,roi?,reference_roi?}`，参考图与候选均传项目素材 ID。保存并返回视觉报告 |
+| `GET P/vision/{report_id}` | 返回指定视觉报告 |
+| `GET P/selections` | 返回 `{selections}`，含最近 20 份选片报告 |
+| `POST P/selections` | `{groups?,batches?,engine?}`，从手动分组或已完成批次汇集候选，保存并返回选片报告 |
+| `GET P/selections/{sid}` | 返回指定选片报告 |
+| `POST P/selections/{sid}/choices` | `{rev,choices}`，使用**报告版本**改选部分镜头，返回更新后的报告。映射中的素材必须属于对应镜头的候选 |
+| `POST P/selections/{sid}/append` | `{rev,selection_rev?,choices?}`，使用**剪辑版本**追加所选视频，可同时指定报告版本和本次改选。返回 `{rev,added,choices,replayed}`，其中 `rev` 为追加后的剪辑版本 |
+
+视觉对比接受 1–12 个互不重复的候选图片或视频，单条视频最多 300 秒。`samples` 指每条视频采样上限，默认 5，范围 2–12，合计最多 72 帧。`threshold` 默认 60，范围 0–100。选区为归一化 `[x,y,w,h]`，须在画面内，宽高至少各占 5%。参考图选区默认跟随候选选区。
+
+视觉报告含 `id,created,actor,version,reference,engine,model_sha256,samples,threshold,roi,reference_roi,items,duplicates`。每项有 `asset,kind,duration,score,minimum,worstAt,drift,frames`，`score` 是采样均分，`drift` 是低于阈值的时间点。近重复条目为 `{a,b,score}`。
+
+选片手动组为 `{shot,title?,assets?,seconds?,intent?,reference?}`，`intent` 取 `auto`、`motion` 或 `still`，参考用图片。可传最多 12 个已完成批次 ID，按 `shot` 合并。最多 32 组，每组 1–12 个同类候选，合计最多 48 个。单条视频最多 180 秒，合计 600 秒。
+
+选片报告含 `id,created,actor,rev,cut_rev,batches,groups,choices,applied`。各组给出 `recommended,confidence,candidates`，候选含评分、指标、理由和提示。`choices` 是镜头 ID 到素材 ID 的映射，初始采用推荐项。追加时只处理视频，按目标时长和片长中较短者截取，保留原序列，最多 32 段。追加后锁定报告，相同选择重放返回已有结果，版本或选择冲突返回 409。
 
 ## 多轨混音
 
@@ -116,3 +155,15 @@
 `Batch` 含 `id,rev,model,ratio,resolution,provider,kind,source_label,status,created,expires,total_cents,unpriced,codex_quota,items`，确认后可有 `confirmed`。状态取 `plan`、`draft`、`preview`、`expired`、`running`、`completed`、`partial`、`failed`、`unknown`。`items[]` 含 `shot,title,number,prompt,inputs,duration,status,error,job,price_cents,progress,results`，可附 `message`。入队后可按 `job` 查询单镜原任务。
 
 批次金额均为整数分。`max_cents` 范围为 0–100 亿，必须覆盖已知报价 `total_cents`。未报价数量 `unpriced` 大于 0 时须另获授权并传 `allow_unpriced=true`。账号额度次数 `codex_quota` 必须完全匹配，未使用时传 0。所有镜头通过校验后才一起入队，入队后的执行结果可能部分成功。断线先查原批次，禁止自动重发。详见[批量制片](docs/batches.md)。
+
+## 多型号调度
+
+| 请求 | 效果与结果 |
+| --- | --- |
+| `POST P/routing/plan` | 本地计算逐镜候选、报价和原因，返回未保存的混合批次及 `plan_token` |
+| `POST P/routing/draft` | 保存只读调度草稿，返回带批次 ID 和 `plan_token` 的记录。草稿不能直接确认 |
+| `POST P/routing/preview` | 在原条件上加 `plan_token`，重新核对计划和实际报价，保存待确认批次。条件变化时停止，不会自动换型号提交 |
+
+计划和草稿接收 `{rev,shots,candidates,strategy?,locks?,max_cents?,allow_unpriced?}`。每个候选为 `{model,ratio,resolution}`，限 1–12 个互不重复的同类型号。`strategy` 默认 `priority`，按候选顺序选取。`cost` 优先已知云端报价占用较低的可用项，未报价项排后。`locks` 将指定镜头 ID 锁到候选型号。金额以整数分计，`max_cents` 可为 `null`，未报价默认禁止。
+
+混合批次顶层 `model,provider,ratio,resolution` 均为 `mixed`。`routing` 保留候选、策略、锁定项、预算设置及项目剩余额度。各镜另含实际 `model,provider,ratio,resolution,source_label,locked,reason,alternatives`。查看和确认仍用 `P/batches` 的接口。计划标识只用于检测变化。确认时只汇总每镜选中的项目，分别核对已知金额、未报价任务和 Codex 次数，不把备选计入本批。

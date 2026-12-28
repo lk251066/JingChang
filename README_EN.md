@@ -20,6 +20,14 @@ On Windows use `py -3.12` and `.venv\Scripts\python.exe`. For a source checkout,
 
 Open [127.0.0.1:8741](http://127.0.0.1:8741/). Choose **体验离线样片** to create an independent eight-second sample from three procedurally drawn stills. Change the first shot to four seconds in 分镜, then use 预演 → 生成动态分镜 to render a nine-second edit. Compare both in 审片. The demo uses no provider credits.
 
+## Run a complete local rehearsal
+
+From an activated environment with FFmpeg and the server running, run `python tools/rehearsal.py`. Open the printed links to follow a three-shot proposal, a read-only model allocation, six locally animated clips, visual comparisons, take selection and a twelve-second silent cut. No generation requests are sent. Each run creates a new project.
+
+[Direction](docs/directing.md) accepts agent JSON, explicit local Ollama calls or a rule-based draft. [Routing](docs/routing.md) checks model constraints and allocates a budget across shots before approval. [Visual comparison](docs/vision.md) supports cropped areas and an optional local DINOv2 encoder. [Take selection](docs/selection.md) explains rankings and keeps manual choices separate from the original recommendations. The demo below uses DINOv2. The default demo runs without weights. Independent reports stay on the source workstation.
+
+![Side-by-side shot reference and scored takes](docs/images/takes.jpg)
+
 ## Follow the agent
 
 Run `python director.py -p PROJECT_ID batch-plan kling-v4.5-preview-line-b1080 --save` against the sample and open the returned `web_url`. The local plan flags the two-second shot because the selected route requires three seconds. An agent can save a corrected plan for comparison. These snapshots cannot submit a job.

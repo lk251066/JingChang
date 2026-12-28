@@ -106,6 +106,9 @@ jobs:
           docker compose up --build --detach --wait --wait-timeout 90
           curl --fail --silent --show-error --noproxy '*' http://127.0.0.1:8741/api/health
           curl --fail --silent --show-error --noproxy '*' http://127.0.0.1:8741/ | grep -q 'id="root"'
+      - name: Rehearse direction, routing, comparison and selection against the container
+        if: runner.os == 'Linux'
+        run: python tools/rehearsal.py --engine baseline
       - name: Stop the CI container
         if: always() && runner.os == 'Linux'
         run: docker compose down --volumes

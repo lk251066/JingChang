@@ -22,15 +22,22 @@ from playwright.sync_api import sync_playwright, expect
 REPO = Path(__file__).resolve().parents[1]
 # Never inherit account access or connect to an existing service.
 SERVER = """
-import os, uvicorn
-from server import auth, jobs
+import os, sys, uvicorn
+def local_only(event, args):
+    if event == "socket.getaddrinfo" and args[0] not in (None, "127.0.0.1", "::1", "localhost"):
+        raise AssertionError("External address resolution is disabled in the browser smoke test")
+    if event == "socket.connect" and isinstance(args[1], tuple) and args[1][0] not in ("127.0.0.1", "::1"):
+        raise AssertionError("External connections are disabled in the browser smoke test")
+sys.addaudithook(local_only)
+from server import auth, directing, jobs
 from server.app import app
 auth.key = lambda name: ""
 auth.env_key = lambda name: ""
 jobs.codex_local.available = lambda: False
 def forbidden(*args, **kwargs):
     raise AssertionError("Provider actions are disabled in the browser smoke test")
-jobs.preview = jobs.preflight = jobs.confirm = jobs.recover = forbidden
+jobs.preview = jobs.preflight = jobs.confirm = jobs.recover = jobs.work = forbidden
+jobs.comfyui.info = jobs.comfyui._client = directing._ollama = forbidden
 uvicorn.run(app, host="127.0.0.1", port=int(os.environ["JINGCHANG_PORT"]), access_log=False)
 """
 
@@ -44,9 +51,9 @@ def read_project(page, base, suffix=""):
     return response.json()
 
 
-def posted(page, suffix, action):
+def posted(page, suffix, action, *, timeout=45000):
     with page.expect_response(lambda r: r.request.method == "POST" and urlsplit(r.url).path.endswith(suffix),
-                              timeout=45000) as event:
+                              timeout=timeout) as event:
         action()
     response = event.value
     assert response.ok, (response.status, suffix)
@@ -246,19 +253,277 @@ def check_restored(page, base, root, frames, report, evidence, click, shot):
     expect(page.get_by_label("视频起点秒数")).to_have_value("1")
     shot("mix-restored")
     page.get_by_title("关闭混音", exact=True).click()
+    return stills, clips
+
+
+def dock(page, label):
+    page.locator(".jc-dock").get_by_role("button", name=label, exact=True).click()
+
+
+def reopen_report(page, base, cli, name, report_id):
+    """Reopen a persisted UI result through the corresponding read-only CLI link."""
+    pid, = parse_qs(urlsplit(page.url).query)["project"]
+    assert re.fullmatch(r"[a-f0-9]{32}", pid) and re.fullmatch(r"[a-f0-9]{32}", report_id)
+    report = cli("-p", pid, name, report_id)
+    url = f"{base}/?project={pid}&{name}={report_id}"
+    assert report["id"] == report_id and report["web_url"] == url
+    page.goto(url)
+
+
+def check_takes(page, base, stills, clips, shot, cli):
+    dock(page, "智能选片")
+    panel = page.locator(".jct")
+
+    def button(name):
+        return panel.get_by_role("button", name=name, exact=True)
+
+    def choose(asset):
+        panel.locator(f'.tk-library .tk-asset[data-id="{asset}"]').click()
+
+    videos = {a["id"]: a for a in read_project(page, base)["assets"] if a["id"] in clips}
+    assert sorted(a["duration"] for a in videos.values()) == [8, 9]
+    longer = max(clips, key=lambda aid: videos[aid]["duration"])
+    reference, other = stills[:2]
+    panel.get_by_label("识别方式").select_option("baseline")
+    choose(reference)
+    compare = button("开始对比")
+    expect(compare).to_be_disabled()
+    # The identical image is a calibration point. Include a different still and a moving timeline.
+    for asset in (reference, other, longer):
+        choose(asset)
+    count = panel.get_by_label("每段采样（帧）")
+    count.fill("13")
+    expect(compare).to_be_disabled()
+    count.fill("5")
+    panel.get_by_label("偏离阈值（分）").fill("100")
+    visual = posted(page, "/vision", compare.click, timeout=150000)
+    assert visual["engine"] == "baseline" and visual["reference"] == reference and visual["threshold"] == 100
+    items = {r["asset"]: r for r in visual["items"]}
+    assert set(items) == {reference, other, longer}
+    assert items[reference]["score"] == 100 and 0 <= items[other]["score"] < 100
+    sampled = items[longer]["frames"]
+    assert len(sampled) == visual["samples"] == 5
+    assert all(0 <= f["score"] <= 100 and 0 <= f["time"] <= 9 for f in sampled)
+    assert all(a["time"] < b["time"] for a, b in zip(sampled, sampled[1:]))
+    drift = [f["time"] for f in sampled if f["score"] < visual["threshold"]]
+    assert drift and items[longer]["drift"] == drift and not items[reference]["drift"]
+    ranked = panel.locator(".tk-ranked")
+    expect(ranked).to_have_count(3)
+    expect(ranked.first).to_have_attribute("data-id", reference)
+    expect(ranked.first).to_have_attribute("data-score", "100")
+    panel.locator(f'.tk-ranked[data-id="{longer}"]').click()
+    samples = panel.locator(".tk-samples button")
+    expect(samples).to_have_count(len(sampled))
+    expect(panel.locator('.tk-samples button[data-low="true"]')).to_have_count(len(drift))
+    samples.last.click()
+    expect(samples.last).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("""time => {
+        const video = document.querySelector('.jct .tk-screens video')
+        return video && video.readyState >= 2 && !video.seeking && Math.abs(video.currentTime - time) < .1
+    }""", arg=sampled[-1]["time"])
+    shot("vision")
+    reopen_report(page, base, cli, "vision", visual["id"])
+    expect(ranked).to_have_count(3)
+    assert read_project(page, base, "/vision/" + visual["id"])["items"] == visual["items"]
+    shot("vision-restored")
+
+    before = read_project(page, base, "/doc/cut")
+    button("自动选片").click()
+    panel.get_by_label("识别方式").select_option("baseline")
+    for clip in clips:
+        choose(clip)
+    expect(panel.locator(f'.tk-library .tk-asset[data-id="{reference}"]')).to_be_disabled()
+    target = panel.get_by_label("目标时长（秒）", exact=True)
+    target.fill("0")
+    select = button("开始选片")
+    expect(select).to_be_disabled()
+    target.fill("9")
+    review = posted(page, "/selections", select.click, timeout=300000)
+    sid = review["id"]
+    assert review["applied"] is None and review["cut_rev"] == before["rev"]
+    group, = review["groups"]
+    assert group["kind"] == "video" and group["seconds"] == 9
+    first, second = group["candidates"]
+    assert {first["asset"], second["asset"]} == set(clips)
+    assert 0 <= second["score"] <= first["score"] <= 100
+    assert first["asset"] == group["recommended"] == review["choices"][group["shot"]]
+    expect(ranked).to_have_count(2)
+    expect(ranked.first).to_have_attribute("data-id", first["asset"])
+    expect(ranked.last).to_have_attribute("data-id", second["asset"])
+    assert [float(row.get_attribute("data-score")) for row in ranked.all()] == [first["score"], second["score"]]
+    shot("selection")
+    ranked.last.click()
+    changed = posted(page, f"/selections/{sid}/choices", button("改选此条").click)
+    assert changed["rev"] > review["rev"] and changed["choices"][group["shot"]] == second["asset"]
+    assert read_project(page, base, "/doc/cut") == before
+    reopen_report(page, base, cli, "selection", sid)
+    expect(ranked).to_have_count(2)
+    expect(ranked.last).to_contain_text("已选")
+    shot("selection-changed")
+    button("追加到剪辑").click()
+    expect(panel.locator(".tk-dialog")).to_contain_text(videos[second["asset"]]["name"])
+    button("返回核对").click()
+    assert read_project(page, base, "/doc/cut") == before
+    button("追加到剪辑").click()
+    appended = posted(page, f"/selections/{sid}/append", button("确认追加").click)
+    assert appended["added"] == 1 and not appended["replayed"]
+    assert appended["choices"] == changed["choices"]
+    after = read_project(page, base, "/doc/cut")
+    assert after["rev"] == appended["rev"] > before["rev"]
+    assert after["value"][:-1] == before["value"] and after["value"][-1]["asset"] == second["asset"]
+    assert after["value"][-1]["start"] == 0
+    assert after["value"][-1]["end"] == min(second["duration"], group["seconds"])
+    assert read_project(page, base, "/selections/" + sid)["applied"]["rev"] == after["rev"]
+    expect(button("打开剪辑台")).to_be_visible()
+    shot("selection-appended")
+
+
+def check_director(page, base, click, shot, cli):
+    # Preserve the restored board and the script-import test's original workspace.
+    page.get_by_title("项目菜单", exact=True).click()
+    click("切换或创建项目")
+    page.get_by_placeholder("新项目名称").fill("雾港 · 离线导演")
+    project = posted(page, "/api/projects", lambda: click("创建项目"))
+    pid = project["id"]
+    page.wait_for_url(lambda url: parse_qs(urlsplit(url).query).get("project") == [pid])
+    dock(page, "AI 导演")
+    panel = page.locator(".jc-director")
+    script = "雾漫过港口。灯塔亮起。"
+    panel.get_by_label("剧本", exact=True).fill(script)
+    panel.get_by_label("视觉风格", exact=True).fill("水彩")
+    duration = panel.get_by_label("总时长（秒）", exact=True)
+    create = panel.get_by_role("button", name="生成提案", exact=True)
+    duration.fill("181")
+    expect(create).to_be_disabled()
+    duration.fill("8")
+    proposal = posted(page, "/directing", create.click)
+    assert proposal["source"] == "rules" and proposal["applied_rev"] is None
+    assert proposal["brief"]["script"] == script and proposal["brief"]["style"] == "水彩"
+    plan = proposal["plan"]
+    shots = plan["shots"]
+    assert len(shots) == 2 and all(s["seconds"] > 0 for s in shots)
+    assert sum(s["seconds"] for s in shots) == 8
+    assert [(s["start"], s["end"]) for s in proposal["timeline"]] == [
+        (0, shots[0]["seconds"]), (shots[0]["seconds"], 8)
+    ]
+    expect(panel.locator(".jcd-plan-title")).to_contain_text(plan["title"])
+    expect(panel.locator(".jcd-summary")).to_contain_text(plan["summary"])
+    nav = panel.locator("button.jcd-shot")
+    expect(nav).to_have_count(2)
+    expect(nav.first).to_have_attribute("aria-current", "true")
+    expect(panel.locator(".jcd-reading .jcd-prompt")).to_contain_text(shots[0]["prompt"])
+    click("已审，下一镜")
+    expect(nav.last).to_have_attribute("aria-current", "true")
+    expect(panel.locator(".jcd-reading .jcd-prompt")).to_contain_text(shots[1]["prompt"])
+    click("标为已审")
+    assert read_project(page, base, "/doc/board")["rev"] == proposal["board_rev"]
+    shot("director-plan")
+    click("追加到分镜")
+    applied = posted(page, f"/directing/{proposal['id']}/apply", lambda: click("确认追加"))
+    assert applied["added"] == 2 and not applied["already_applied"]
+    expect(panel.locator(".jcd-applied")).to_contain_text("已追加")
+    history = read_project(page, base, "/directing")
+    assert history["total"] == 1 and history["plans"][0]["applied_rev"] == applied["board_rev"]
+    reopen_report(page, base, cli, "direction", proposal["id"])
+    expect(panel.locator(".jcd-applied")).to_contain_text("已追加")
+    shot("director-applied")
+    click("打开分镜")
+    expect(page.locator(".react-flow__node .jb-shot")).to_have_count(2)
+    board = read_project(page, base, "/doc/board")
+    assert board["rev"] == applied["board_rev"] and not read_project(page, base)["jobs"]
+    cards = board["value"]["graph"]["cards"]
+    assert [c["id"] for c in cards] == applied["card_ids"]
+    for card, planned in zip(cards, shots, strict=True):
+        assert card["kind"] == "shot" and planned["prompt"] in card["text"]
+        assert all(card[k] == planned[k] for k in ("title", "seconds", "scene"))
+    shot("director-board")
+
+
+def check_routing(page, base, click, shot, cli):
+    by_id = page.get_by_test_id
+    results = page.locator(".routing-result article")
+    board = read_project(page, base, "/doc/board")
+    cards = board["value"]["graph"]["cards"]
+    assert [card["seconds"] for card in cards] == [4, 2, 3]
+    second = cards[1]["id"]
+    b_line, h3 = "kling-v4.5-preview-line-b1080", "h3-preview"
+
+    def start():
+        dock(page, "批量制片")
+        click("新计划")
+        by_id("routing-mode").click()
+
+    start()
+    invalid = posted(page, "/routing/plan", by_id("routing-plan").click)
+    expect(results).to_have_count(3)
+    assert [item["shot"] for item in invalid["items"] if item["error"]] == [second]
+    rejected = invalid["items"][1]
+    assert not rejected["model"] and len(rejected["alternatives"]) == 2
+    assert all(not a["eligible"] and "时长" in a["reason"] for a in rejected["alternatives"])
+    expect(results.nth(1).locator(".batch-error-text")).to_contain_text("时长")
+    expect(results.nth(1)).to_have_attribute("data-open", "true")
+    click("收起第 2 镜详情")
+    click("查看第 2 镜详情")
+    expect(results.nth(1).locator(".route-alt > div")).to_have_count(2)
+    shot("routing-duration")
+
+    click("编辑分镜")
+    page.locator(f'.react-flow__node[data-id="{second}"] .jb-poster').click()
+    duration = page.locator(".jb-duration input")
+    expect(duration).to_have_value("2")
+    duration.fill("5")
+    start()  # The batch page flushes pending board edits before loading the new revision.
+    by_id("routing-lock-2").select_option(value=h3)
+    cap = page.locator(".route-cap input")
+    cap.fill("0")
+    limited = posted(page, "/routing/plan", by_id("routing-plan").click)
+    assert limited["routing"]["max_cents"] == 0 and limited["total_cents"] == 0
+    assert [i["number"] for i in limited["items"] if "预算不足" in i["error"]] == [1, 3]
+    assert limited["items"][1]["model"] == h3 and not limited["items"][1]["error"]
+    expect(page.locator(".batch-error-text")).to_have_count(2)
+    shot("routing-budget")
+    cap.fill("")
+    plan = posted(page, "/routing/plan", by_id("routing-plan").click)
+    assert plan["status"] == "plan" and plan["plan_token"]
+    assert plan["routing"]["max_cents"] is None and plan["total_cents"] > 0
+    assert plan["total_cents"] == sum(i["price_cents"] for i in plan["items"])
+    assert plan["rev"] > board["rev"] and plan["routing"]["locks"] == {second: h3}
+    assert [item["shot"] for item in plan["items"]] == [c["id"] for c in cards]
+    assert [item["locked"] for item in plan["items"]] == [False, True, False]
+    assert [item["model"] for item in plan["items"]] == [b_line, h3, b_line]
+    assert all(item["reason"] and not (item["error"] or item["job"] or item["results"]) for item in plan["items"])
+    expect(results).to_have_count(3)
+    for i, item in enumerate(plan["items"]):
+        expect(results.nth(i)).to_have_attribute("data-model", item["model"])
+    shot("routing-plan")
+    saved = posted(page, "/routing/draft", by_id("routing-save").click)
+    assert saved["status"] == "draft" and saved["model"] == "mixed"
+    expect(page.locator(".batch-plan")).to_contain_text("只读记录")
+    expect(page.locator(".batch-main h1")).to_contain_text("多模型")
+    draft, = [b for b in read_project(page, base, "/batches")["batches"] if b["id"] == saved["id"]]
+    assert draft["routing"]["locks"] == {second: h3}
+    assert [item["model"] for item in draft["items"]] == [b_line, h3, b_line]
+    assert not read_project(page, base)["jobs"]
+    reopen_report(page, base, cli, "batch", saved["id"])
+    expect(page.locator(".batch-plan")).to_contain_text("只读记录")
+    expect(page.locator(".batch-main h1")).to_contain_text("多模型")
+    shot("routing-draft")
 
 
 def exercise(pw, base, root, captures, channel, cli):
     errors = []
     browser=pw.chromium.launch(channel=channel,headless=True,args=['--no-proxy-server','--disable-gpu','--mute-audio'])
-    page=browser.new_page(viewport={'width':1600,'height':960},accept_downloads=True)
+    page=browser.new_page(viewport={'width':1600,'height':960},accept_downloads=True,service_workers="block")
     page.set_default_timeout(20000)
     def guard(route):
         u=route.request.url
         if u==base+'/api/remote':
             return route.fulfill(json={'ready':False,'models':{}})
         path=unquote(urlsplit(u).path)
-        if (u.startswith(base+'/') and not re.search('/(auth|preview|confirm|recover|remote)(/|$)',path)) or u.startswith(('blob:', 'data:')):
+        blocked = re.search(r"/(auth|preview|preflight|confirm|recover|remote|directing/models)(/|$)", path)
+        if path.rstrip("/").endswith("/directing") and route.request.method == "POST":
+            blocked = blocked or (route.request.post_data_json or {}).get("source") != "rules"
+        if (u.startswith(base+'/') and not blocked) or u.startswith(('blob:', 'data:')):
             return route.continue_()
         errors.append('Blocked request')
         return route.abort()
@@ -271,7 +536,8 @@ def exercise(pw, base, root, captures, channel, cli):
         page.mouse.move(7,8)
         page.wait_for_timeout(ms)
         if captures:
-            page.screenshot(path=captures/(name+'.jpg'),quality=93)
+            page.screenshot(path=captures/(name+'.jpg'),quality=93,
+                            mask=[page.locator('input[type="password"]')])
         print(name,errors,flush=True)
     def download(action,name):
         with page.expect_download() as item:action()
@@ -293,7 +559,7 @@ def exercise(pw, base, root, captures, channel, cli):
         assert page.locator('.jc-player video').evaluate("v=>v.currentTime")>.25
         page.keyboard.press('Space')
         frames=check_plans(page,base,click,shot,cli)
-        page.locator('.jc-dock').get_by_role('button',name='分镜画布',exact=True).click()
+        dock(page, '分镜画布')
         page.locator('.react-flow__node').first.wait_for()
         shot('board',1150)
         check_continuity(page,base,frames,shot)
@@ -328,7 +594,8 @@ def exercise(pw, base, root, captures, channel, cli):
         page.wait_for_url(lambda url:parse_qs(urlsplit(url).query).get("project") not in (None,src),timeout=30000)
         page.locator('.jc-player video').wait_for()
         shot('restore')
-        check_restored(page,base,root,frames,report,evidence,click,shot)
+        stills, clips = check_restored(page,base,root,frames,report,evidence,click,shot)
+        restored = page.url
         page.goto(base+'/?project=default')
         page.locator('.first-tools').get_by_text('导入剧本').click()
         click('试用格式示例')
@@ -355,6 +622,11 @@ def exercise(pw, base, root, captures, channel, cli):
         page.keyboard.press('Escape')
         page.get_by_title('模型连接',exact=True).first.click()
         shot('connections')
+        page.goto(restored)
+        page.locator(".jc-player video").wait_for()
+        check_takes(page,base,stills,clips,shot,cli)
+        check_routing(page,base,click,shot,cli)
+        check_director(page,base,click,shot,cli)
         assert not errors,errors
     except Exception:
         shot('failed')

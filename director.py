@@ -66,12 +66,25 @@ def content(args, field="text"):
 
 
 def document_value(args):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise Error("JSON 中存在同名字段，请先移除重复字段")
+        return obj
+
     try:
-        value = json.loads(content(args))
+        value = json.loads(content(args), object_pairs_hook=unique)
         json.dumps(value, allow_nan=False)
         return value
-    except ValueError:
+    except (ValueError, RecursionError):
         raise Error("文档内容须为有效 JSON，请传入 value 的内容") from None
+
+
+def request_body(args):
+    value = document_value(args)
+    if not isinstance(value, dict):
+        raise Error("请传入本次请求的 JSON 对象")
+    return value
 
 
 def find(rows, target, field="id"):
@@ -227,25 +240,52 @@ def batch_approval(record, args):
     provider, items = record["provider"], record["items"]
     if not isinstance(items, list) or not 1 <= len(items) <= 32:
         raise Error("批次镜头数量有误")
-    prices = []
+    mixed = provider == "mixed"
+    routing = record.get("routing")
+    if mixed and (record.get("model") != "mixed" or not isinstance(routing, dict)):
+        raise Error("调度方案缺失，请先核对原批次")
+    total = unknown = quota = 0
+    cloud = False
     for item in items:
         if item["status"] != "preview" or item.get("error") or item.get("job"):
             raise Error("批次包含未通过预检或已提交的镜头，请先核对")
         price = item["price_cents"]
         if price is not None and (type(price) is not int or price < 0):
             raise Error("请检查逐镜报价")
-        prices.append(price)
-    total = sum(price for price in prices if price is not None)
-    unknown, quota = prices.count(None), 0
-    if provider == "codex_local":
-        if record["model"] != "codex-image" or unknown != len(items) or args.max_cents != 0:
-            raise Error("Codex 批次须按账号额度确认，人民币上限请填 0")
-        unknown, quota = 0, len(items)
-    elif provider == "comfyui":
-        if total or unknown or args.max_cents != 0:
-            raise Error("自托管 ComfyUI 批次请核对 --max-yuan 0")
-    elif provider not in CLOUD_PROVIDERS:
-        raise Error("无法确认该服务商的计费方式")
+        service = item.get("provider", provider)
+        model = item.get("model", record["model"])
+        if mixed:
+            locked = routing.get("locks", {}).get(item["shot"])
+            if locked is not None and model != locked:
+                raise Error("逐镜分配与原锁定型号不符，未确认")
+            if not any(all(option[k] == item[k] for k in ("model", "ratio", "resolution"))
+                       for option in routing["candidates"]):
+                raise Error("逐镜型号或规格不属于已规划候选，未确认")
+        elif service != provider or model != record["model"]:
+            raise Error("逐镜型号或服务商与批次不符，未确认")
+        if service == "codex_local":
+            if model != "codex-image" or price is not None:
+                raise Error("Codex 额度与型号或报价不符")
+            quota += 1
+        elif service == "comfyui":
+            if price != 0:
+                raise Error("ComfyUI 费用类型异常，未确认")
+        elif service in CLOUD_PROVIDERS:
+            cloud = True
+            if price is None:
+                unknown += 1
+            else:
+                total += price
+        else:
+            raise Error("无法确认该服务商的计费方式")
+    if not cloud and args.max_cents != 0:
+        raise Error("仅使用 Codex 或 ComfyUI 时请核对 --max-yuan 0")
+    if mixed:
+        limit = routing.get("max_cents")
+        if limit is not None and (type(limit) is not int or total > limit):
+            raise Error("整批报价超出原调度上限，未确认")
+        if unknown and (routing.get("allow_unpriced") is not True or routing.get("block_unpriced")):
+            raise Error("原调度条件未允许未报价任务，未确认")
     for key, expected in (("total_cents", total), ("unpriced", unknown), ("codex_quota", quota)):
         if type(record[key]) is not int or record[key] != expected:
             raise Error("批次汇总与逐镜报价不符，未确认")
@@ -307,7 +347,74 @@ class Studio:
                 rows = [item for item in rows if item.get(key) == value]
         if group == "events":
             rows = [item for item in rows if item["seq"] > args.after]
-        return {"total": len(rows), group: [compact(group, item) for item in rows[:args.limit]]}
+        summary = [compact(group, item) for item in rows[:args.limit]]
+        if group == "batches":
+            summary = [self.linked("batch", item) for item in summary]
+        return {"total": len(rows), group: summary}
+
+    def linked(self, kind, record, expected=None):
+        """仅对服务端已保存的记录构造本工作台链接，不转发响应里的网址。"""
+        rid = identifier(record["id"])
+        if (expected is not None and rid != expected) or record.get("project", self.pid) != self.pid:
+            raise Error("记录编号或所在项目不符，请核对 -p 和记录编号")
+        return {**record, "web_url": f"{BASE}/?project={self.pid}&{kind}={rid}"}
+
+    def agent_record(self, args):
+        area, _, action = args.command.partition("-")
+        path = self.project + {"direction": "/directing", "vision": "/vision", "selection": "/selections"}[area]
+        if action == "list":
+            if area == "direction":
+                path += f"?limit={args.limit}&offset={args.offset}"
+            result = self.api(path)
+            field = {"direction": "plans", "vision": "reports", "selection": "selections"}[area]
+            result[field] = [self.linked(area, row) for row in result[field]]
+            return result
+        if action == "models":
+            return self.api(path + "/models")
+        if not action:
+            if area == "direction" and args.id == "models":
+                raise Error("查询本机 Ollama 模型请显式使用 direction-models")
+            return self.linked(area, self.api(path + "/" + args.id), args.id)
+        if area == "direction":
+            if action == "apply":
+                body = {"board_rev": args.rev}
+                if args.file is not None or args.text is not None:
+                    assignments = document_value(args)
+                    if not isinstance(assignments, list):
+                        raise Error("请只传 assignments 数组，按镜头序号分配素材")
+                    body["assignments"] = assignments
+                result = self.api(f"{path}/{args.id}/apply", body)
+                return self.linked(area, result, args.id)
+            if args.script is not None:
+                if not args.duration or args.duration > 180:
+                    raise Error("规则导演需要 --duration 1 至 180 秒")
+                body = {"source": "rules", "brief": {"script": read_text(args.script), "duration": args.duration}}
+            else:
+                if args.duration is not None:
+                    raise Error("使用 JSON 时请将时长写入 brief.duration")
+                body = request_body(args)
+            source = body.get("source")
+            if source not in ("rules", "agent", "ollama") or not isinstance(body.get("brief"), dict):
+                raise Error("请指定导演来源 source 和创作要求 brief")
+            if (source == "ollama") != args.allow_ollama:
+                raise Error("仅在明确选用本机 Ollama 时传入 --allow-ollama")
+            if source == "ollama" and not body.get("model"):
+                raise Error("请在 model 中指定本机已安装的 Ollama 模型")
+            if source == "agent" and not isinstance(body.get("plan"), dict):
+                raise Error("导入导演方案需要提供 plan")
+            return self.linked(area, self.api(path, body, timeout=240))
+        if action in ("append", "choices"):
+            body = {"rev": args.rev}
+            if args.file is not None or args.text is not None:
+                choices = request_body(args)
+                if not choices or not all(isinstance(a, str) and a.strip() for a in choices.values()):
+                    raise Error("请传入镜头编号到候选素材编号的 choices 映射")
+                body["choices"] = choices
+            if action == "append" and args.selection_rev is not None:
+                body["selection_rev"] = args.selection_rev
+            result = self.api(f"{path}/{args.id}/{action}", body)
+            return self.linked(area, {"id": args.id, **result}, args.id)
+        return self.linked(area, self.api(path, request_body(args), timeout=150 if area == "vision" else 300))
 
     def preview(self, args):
         model = find(self.api("/api/init")["models"], args.model)
@@ -367,6 +474,41 @@ class Studio:
             raise Error("请先保存分镜画布" if path == "/doc/board" else "请先保存混音方案")
         return rev
 
+    def batch_request(self, route, action, body):
+        try:
+            result = self.api(f"{self.project}/{route}/{action}", body, timeout=900)
+        except httpx.HTTPError:
+            raise Error("批次检查连接中断，未提交生成。可用 batches 查看草稿或预检记录") from None
+        if result.get("status") != action:
+            raise Error("批次检查回执状态不符，请用 batches 核对原记录")
+        if action == "plan":
+            result.pop("web_url", None)
+            return result
+        return self.linked("batch", result)
+
+    def routing(self, args):
+        if args.command == "routing-plan":
+            body = request_body(args)
+            if "plan_token" in body:
+                raise Error("规划阶段不使用 plan_token，请提供原始调度条件")
+            return self.batch_request("routing", "draft" if args.save else "plan", body)
+        if args.from_draft:
+            draft = self.linked("batch", self.api(self.project + "/batches/" + args.from_draft), args.from_draft)
+            if draft["status"] != "draft" or draft["provider"] != "mixed" or not draft["items"]:
+                raise Error("请使用已保存的调度草稿编号")
+            body = pick(draft["routing"], "candidates strategy locks max_cents allow_unpriced")
+            body.update(rev=draft["rev"], shots=[item["shot"] for item in draft["items"]],
+                        plan_token=draft["plan_token"])
+        else:
+            body = request_body(args)
+        if args.plan_token is not None:
+            if "plan_token" in body and body["plan_token"] != args.plan_token:
+                raise Error("调度计划标识不一致，请重新核对原计划")
+            body["plan_token"] = args.plan_token
+        if not isinstance(body.get("plan_token"), str) or not re.fullmatch("[a-f0-9]{64}", body["plan_token"]):
+            raise Error("预检前请先核对计划，用 --plan-token 指明原计划或 --from-draft 选择已保存的草稿")
+        return self.batch_request("routing", "preview", body)
+
     def batch(self, args):
         path = self.project + "/batches"
         if args.command in ("batch-plan", "batch-preview"):
@@ -380,24 +522,14 @@ class Studio:
                 "resolution": args.resolution or model.get("default_resolution") or model["resolutions"][0],
             }
             action = "preview" if args.command == "batch-preview" else ("draft" if args.save else "plan")
-            try:
-                result = self.api(path + "/" + action, body, timeout=900)
-            except httpx.HTTPError:
-                raise Error("批次检查连接中断，未提交生成。可用 batches 查看草稿或预检记录") from None
-            if action == "draft":
-                if result["status"] != "draft":
-                    raise Error("未收到有效草稿回执，请用 batches 核对原记录")
-                result["web_url"] = f"{BASE}/?project={self.pid}&batch={identifier(result['id'])}"
-            return result
+            return self.batch_request("batches", action, body)
         path += "/" + args.id
-        record = self.api(path)
-        if record["id"] != args.id or record.get("project", self.pid) != self.pid:
-            raise Error("批次编号或所在项目不符，请核对 -p 和批次编号")
+        record = self.linked("batch", self.api(path), args.id)
         if args.command == "batch":
             return record
         approval = batch_approval(record, args)
         try:
-            return self.api(path + "/confirm", approval, timeout=900)
+            return self.linked("batch", self.api(path + "/confirm", approval, timeout=900), args.id)
         except httpx.HTTPError:
             raise Error(f"批次确认连接中断，未重试。请用 batch {args.id} 查询原批次") from None
 
@@ -469,6 +601,10 @@ class Studio:
 
     def run(self, args):
         cmd, p = args.command, self.project
+        if cmd.partition("-")[0] in ("direction", "vision", "selection"):
+            return self.agent_record(args)
+        if cmd in ("routing-plan", "routing-preview"):
+            return self.routing(args)
         if cmd in ("projects", "models", "assets", "events", "jobs", "prompts", "status", "costs", "batches"):
             return self.listing(args)
         if cmd in ("batch-plan", "batch-preview", "batch", "batch-confirm"):
@@ -559,6 +695,45 @@ def add_text(parser, *, note=False, optional=False, saved=False):
     source.add_argument("--note-file" if note else "--file", metavar="路径", help="UTF-8 文件，传 - 从管道读取")
     if saved:
         source.add_argument("--prompt-id", type=identifier, help="复用当前项目的提示词编号")
+    return source
+
+
+def agent_commands(cmd):
+    for area, title in (("direction", "导演方案"), ("vision", "视觉分析报告"), ("selection", "选片报告")):
+        listing = cmd(area + "-list", "列出当前项目的" + title)
+        if area == "direction":
+            listing.add_argument("--limit", type=natural, default=20, help="显示条数")
+            listing.add_argument("--offset", type=natural, default=0, help="跳过条数")
+        cmd(area, "查看" + title + "及网页链接").add_argument("id", type=identifier, help="记录编号")
+
+    cmd("direction-models", "手动查询本机 Ollama 已安装的模型")
+    sub = cmd("direction-create", "保存导演方案。可传 JSON 或用规则导演直接处理剧本文本")
+    add_text(sub).add_argument("--script", help="规则导演的 UTF-8 剧本路径，- 从管道读取")
+    sub.add_argument("--duration", type=natural, help="配合 --script 使用，整数秒，1–180")
+    sub.add_argument("--allow-ollama", action="store_true", help="仅在用户明确选择本机 Ollama 时使用")
+    sub = cmd("direction-apply", "将已审阅的导演方案追加到分镜，可附 assignments 数组")
+    sub.add_argument("id", type=identifier, help="导演方案编号")
+    sub.add_argument("--rev", type=natural, required=True, help="审阅时的分镜画布版本 board_rev")
+    add_text(sub, optional=True)
+
+    add_text(cmd("vision-analyze", "按 JSON 请求对比本项目参考图和候选素材，保存视觉报告"))
+    add_text(cmd("selection-create", "根据 JSON 中的候选组或已完成批次生成选片报告，不改剪辑"))
+    for action, label in (("choices", "保存选片改选，传镜头到素材编号的 JSON 映射"),
+                          ("append", "将已审阅的选择追加至剪辑，默认使用已保存的选择")):
+        sub = cmd("selection-" + action, label)
+        sub.add_argument("id", type=identifier, help="选片报告编号")
+        sub.add_argument("--rev", type=natural, required=True,
+                         help="审阅时的剪辑序列版本 cut_rev" if action == "append" else "选片报告版本 rev")
+        if action == "append":
+            sub.add_argument("--selection-rev", type=natural, help="同时核对选片报告版本")
+        add_text(sub, optional=action == "append")
+
+    sub = cmd("routing-plan", "按 JSON 中的候选型号和策略逐镜规划，不提交生成")
+    add_text(sub)
+    sub.add_argument("--save", action="store_true", help="保存只读调度草稿并返回网页链接")
+    sub = cmd("routing-preview", "按已核对的调度计划预检，保存待确认批次，不提交生成")
+    add_text(sub).add_argument("--from-draft", type=identifier, help="沿用已保存的调度草稿编号和计划标识")
+    sub.add_argument("--plan-token", action=ApprovalValue, help="与调度规划结果一致的 plan_token")
 
 
 def build_parser():
@@ -569,6 +744,7 @@ def build_parser():
     def cmd(name, desc):
         return commands.add_parser(name, description=desc, help=desc)
 
+    agent_commands(cmd)
     cmd("demo", "新建包含三张原创静帧和八秒动态分镜的离线示例")
     cmd("archive", "导出当前项目，不覆盖已有文件").add_argument("destination", metavar="DEST.zip")
     cmd("restore", "从本地项目包创建独立副本").add_argument("source", metavar="SOURCE.zip")

@@ -6,6 +6,14 @@ import { groupSteps,taskId,type Production } from './production'
 import { Dialog } from './Parts'
 import { useState,useEffect,useRef } from 'react'
 
+const links=[['批次','batch','查看逐镜计划'],['导演提案','direction','查看导演提案'],['视觉报告','vision','查看视觉对比'],['选片报告','selection','查看选片依据']]
+function RecordLink({e,pid,detail=false}:{e:Activity;pid:string;detail?:boolean}){
+ const link=links.find(([field])=>/^[a-f0-9]{32}$/.test(e.params[field]||''))
+ if(!link)return null
+ const [field,key,title]=link
+ return <a className={detail?'minor':'entry-task'} href={'/?'+new URLSearchParams({project:pid,[key]:e.params[field]})}>{title}{detail?<ArrowUpRight/>:<ChevronRight size={12}/>}</a>
+}
+
 function label(e:Activity,state:State){
  const job=e.stage==='生成'&&state.jobs.find(j=>j.id===taskId(e))
  return job?statusLabel[job.status]||e.status:e.job&&e.status==='待确认'&&Date.now()/1000-e.created>300?'未提交':e.status
@@ -83,7 +91,7 @@ export function Flow({data,models,openRef,queue,copy,reuse,focus,tab,tabSet,stat
        {e.note&&<p>{e.note}</p>}
       </button>
       {canJump&&<button className="jump-to" onClick={()=>jump(e.inputs[0],ts)}><Play size={11}/>{e.params['时间码']||fmt(ts,true)}</button>}
-      {/^[a-f0-9]{32}$/.test(e.params['批次']||'')&&<a className="entry-task" href={'/?project='+encodeURIComponent(state.project.id)+'&batch='+e.params['批次']}>查看逐镜计划<ChevronRight size={12}/></a>}
+      <RecordLink e={e} pid={state.project.id}/>
       {job&&<button className="entry-task" onClick={()=>queue(job.id)}>{job.message||statusLabel[job.status]}<ChevronRight size={12}/></button>}
       {shown.length>0&&<div className="entry-outputs">{shown.map((a,i)=><button key={a.id+i} className={active?.id===a.id?'viewing':''} onClick={()=>select(a)} title={a.name}><img src={a.thumb} alt={a.name} style={{objectPosition:a.height>a.width?'50% 12%':'center'}}/>{a.kind==='video'&&<span><Play size={9} fill="white"/></span>}</button>)}{outputs.length>3&&<button onClick={()=>detail(e)}>+{outputs.length-3}</button>}</div>}
       <div className="entry-actions">
@@ -109,7 +117,7 @@ export function Detail({event:e,state,close,select,reuse,toast}:{event:Activity;
  const job=state.jobs.find(j=>j.id===taskId(e))
  const group=(ids:string[],title:string)=>ids.length?<><h4>{title}</h4><div className="asset-refs">{ids.map((id,i)=>{const a=state.assets.find(x=>x.id===id);return a?<button key={id+i} onClick={()=>select(a)}><img src={a.thumb}/><span>{a.name}</span><ArrowUpRight size={15}/></button>:null})}</div></>:null
  return <Dialog title={e.title} close={close} wide><div className="row-meta"><span>{e.actor} · {e.stage} · {job&&e.stage==='生成'?statusLabel[job.status]:e.status}</span><time>{stamp(e.created)}</time></div>
- {/^[a-f0-9]{32}$/.test(e.params['批次']||'')&&<a className="minor" href={'/?project='+encodeURIComponent(state.project.id)+'&batch='+e.params['批次']}>查看批次与各镜头<ArrowUpRight/></a>}
+ <RecordLink e={e} pid={state.project.id} detail/>
  {e.note&&<p className="big-note">{e.note}</p>}
  {job&&<p className="dim">{job.message} · {job.id}</p>}
  {!!Object.keys(e.params).length&&<div className="detail-params">{Object.entries(e.params).map(([k,v])=><div key={k}><small>{k}</small>{v}</div>)}</div>}

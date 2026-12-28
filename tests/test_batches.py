@@ -13,10 +13,10 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from server import batches, budget, jobs, logbook, store
+from server import batches, budget, jobs, logbook, routing, store
 
 
-class BatchTests(unittest.TestCase):
+class BatchFixture(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.multiple(store, BASE=self.root, DATA=self.root, CACHE=self.root / "cache",
@@ -49,6 +49,7 @@ class BatchTests(unittest.TestCase):
         self.board()
         app = FastAPI()
         app.include_router(batches.router)
+        app.include_router(routing.router)
 
         @app.exception_handler(ValueError)
         async def error(_, exc):
@@ -95,6 +96,8 @@ class BatchTests(unittest.TestCase):
         self.cloud.prepare.assert_not_called()
         self.assertEqual(budget.read("p")["used_cents"], 0)
 
+
+class BatchTests(BatchFixture):
     def test_plan_is_local_ordered_and_uses_only_selected_frames(self):
         plan = self.post("/plan", dict(self.selection, shots=["b", "a"]))
         self.assertEqual((plan["id"], plan["status"], plan["total_cents"]), ("", "plan", 500))
